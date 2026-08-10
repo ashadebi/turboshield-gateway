@@ -290,6 +290,7 @@ def api_hosts_list(email: str = Depends(require_auth)):
     hosts = PX.load_hosts()
     for h in hosts:
         h["cert_info"] = PX.cert_info(h["domain"])
+        h["upstream_status"] = PX.check_upstream(h.get("upstream", ""))
     return {"hosts": hosts, "ai_providers": PX.AI_PROVIDERS}
 
 @app.post("/api/proxy-hosts")
@@ -315,6 +316,7 @@ def api_hosts_save(email: str = Depends(require_auth),
         "custom_config": custom_config, "waf_mode": waf_mode,
         "updated": datetime.now(timezone.utc).isoformat(),
     })
+    rec["upstream_status"] = PX.check_upstream(rec["upstream"])
     rec.setdefault("ssl", {"enabled": False, "force": False})
     # ssl_enabled hanya di-set bila param dikirim eksplisit; else pertahankan (dikelola panel SSL)
     if ssl_enabled != "":
@@ -781,19 +783,35 @@ def api_security_engines(email: str = Depends(require_auth)):
     return {"config":cfg,"status":{"coraza":waf_status(),"crowdsec":_crowdsec_status()}}
 
 @app.post("/api/security-engines")
-def api_security_engines_set(email: str = Depends(require_auth), crowdsec_enabled: str = Form("true"), crowdsec_mode: str = Form("detect")):
+def api_security_engines_set(email: str = Depends(require_auth), crowdsec_enabled: str = Form("false"), crowdsec_mode: str = Form("detect")):
     if crowdsec_mode not in ("detect","block"):
         crowdsec_mode="detect"
-    cfg=load_engines(); cfg["waf"]="coraza"; cfg["crowdsec"]={"enabled": crowdsec_enabled == "true", "mode": crowdsec_mode}
+    enabled = crowdsec_enabled == "true"
+    cfg=load_engines(); cfg["waf"]="coraza"; cfg["crowdsec"]={"enabled": enabled, "mode": crowdsec_mode}
     save_engines(cfg)
-    return {"status":"ok","config":cfg,"note":"Coraza/ModSecurity tetap primary WAF. CrowdSec disimpan sebagai extra protection."}
+    out=[]
+    if enabled:
+        cmds = [
+            ["docker","compose","--profile","crowdsec","up","-d","crowdsec"],
+        ]
+    else:
+        cmds = [
+            ["docker","stop","ts-crowdsec"],
+        ]
+    for cmd in cmds:
+        try:
+            r=subprocess.run(cmd,capture_output=True,text=True,timeout=120)
+            out.append({"cmd":" ".join(cmd),"code":r.returncode,"stdout":r.stdout[-400:],"stderr":r.stderr[-400:]})
+        except Exception as e:
+            out.append({"cmd":" ".join(cmd),"error":str(e)})
+    return {"status":"ok","config":cfg,"note":"CrowdSec auto-managed from dashboard.","results":out}
 
 @app.post("/api/security-engines/crowdsec/reload")
 def api_security_engines_reload(email: str = Depends(require_auth)):
     out=[]
-    for cmd in (["systemctl","restart","crowdsec-firewall-bouncer"],["docker","restart","ts-crowdsec"]):
+    for cmd in (["docker","compose","--profile","crowdsec","up","-d","crowdsec"],["systemctl","restart","crowdsec-firewall-bouncer"]):
         try:
-            r=subprocess.run(cmd,capture_output=True,text=True,timeout=30)
+            r=subprocess.run(cmd,capture_output=True,text=True,timeout=120)
             out.append({"cmd":" ".join(cmd),"code":r.returncode,"stdout":r.stdout[-400:],"stderr":r.stderr[-400:]})
         except Exception as e:
             out.append({"cmd":" ".join(cmd),"error":str(e)})

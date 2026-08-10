@@ -277,10 +277,10 @@ button.save:hover{background:#34489a}
         <div><label>Scheme ke backend</label><select id="f-scheme"><option value="http">http</option><option value="https">https</option></select></div>
         <div><label data-i18n="waf_protect">🛡️ Proteksi WAF (Coraza/ModSecurity)</label>
           <select id="f-waf">
+            <option value="Off">🔴 Off — WAF disable (normal page)</option>
             <option value="On">🟢 On — Blocking (blokir serangan)</option>
             <option value="DetectionOnly">🟡 Detection Only (catat saja)</option>
-            <option value="Off">🔴 Off (tanpa WAF)</option>
-          </select>
+          </select></div>
         </div>
         <div style="grid-column:1/3"><label data-i18n="options">Opsi</label>
           <div style="display:flex;gap:14px;margin-top:10px;font-size:13px">
@@ -544,10 +544,12 @@ async function loadHosts(){
   t.innerHTML=HOSTS.map((h,idx)=>{
     const ssl=h.ssl&&h.ssl.enabled;
     const wm=h.waf_mode||'On';
+    const us=h.upstream_status||{ok:true,message:''};
     const wafBadge=wm==='Off'?'<span class="pill off">🔴 off</span>':wm==='DetectionOnly'?'<span class="pill det">🟡 detect</span>':'<span class="pill">🟢 on</span>';
+    const upstreamText=`${h.scheme}://${h.upstream}`+(us.ok?'':'<br><span style="color:#c0392b;font-size:12px">⚠️ '+us.message+'</span>');
     return `<tr>
       <td class="mono">${h.domain}</td>
-      <td class="mono">${h.scheme}://${h.upstream}</td>
+      <td class="mono">${upstreamText}</td>
       <td>${wafBadge}</td>
       <td>${ssl?'<span class="pill">🔒 aktif</span>':'<span class="pill off">tidak</span>'}</td>
       <td>${h.websocket?'✓':'–'}</td>
@@ -561,7 +563,7 @@ async function loadHosts(){
 function openHostForm(){editingDomain=null;document.getElementById('host-form-title').textContent='➕ Tambah Proxy Host';
   ['f-domain','f-upstream','f-custom'].forEach(i=>document.getElementById(i).value='');
   document.getElementById('f-domain').disabled=false;
-  document.getElementById('f-scheme').value='http';document.getElementById('f-waf').value='On';
+  document.getElementById('f-scheme').value='http';document.getElementById('f-waf').value='Off';
   document.getElementById('f-ws').checked=true;document.getElementById('f-exploit').checked=true;document.getElementById('f-forcessl').checked=false;
   document.getElementById('host-form').style.display='block';document.getElementById('host-msg').className='msg';}
 function closeHostForm(){document.getElementById('host-form').style.display='none';}

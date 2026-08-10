@@ -59,28 +59,51 @@ CrowdSec reads `waf/logs/modsec_audit.log` and nginx logs, then creates decision
 
 ## 🔀 Streams
 
-Streams are TCP/UDP forwarding rules, similar to Nginx Proxy Manager Streams. Use them for raw protocols such as RTMP/SRT/TCP/UDP:
-- listen port
-- protocol: TCP or UDP
-- upstream host
-- upstream port
-- enable/disable
+Streams adalah forwarding layer untuk protocol non-HTTP. Pakai ini untuk service mentah seperti:
+- TCP proxy
+- UDP proxy
+- RTMP/SRT-like flow
+- SSH tunnel internal
+- database port yang memang harus diekspos langsung
 
-Streams do **not** use ModSecurity/WAF because they are not HTTP traffic.
+Field yang diisi:
+- **listen port**: port yang dibuka TurboShield di sisi publik
+- **protocol**: `TCP` atau `UDP`
+- **upstream host**: host tujuan
+- **upstream port**: port tujuan
+- **enabled**: aktif / nonaktif
+
+Catatan:
+- Streams **tidak** kena ModSecurity / WAF.
+- Kalau service harus lewat proteksi HTTP, jangan pakai Streams. Pakai **Proxy & Routing**.
+- Kalau upstream mati, stream tidak menampilkan page warning karena bukan HTTP; yang terlihat cuma koneksi gagal di client.
 
 ## 📺 TV Portal / HLS-DASH Proxy
 
-Public no-auth TV portal served by dashboard for a host such as `tv.teelee.my.id`.
+TV Portal dipakai untuk publish stream video ke browser lewat HTTP, misalnya host seperti `tv.teelee.my.id`.
 
-Features:
-- lightweight HTML player
-- `hls.js` for HLS `.m3u8`
-- `dash.js` for DASH `.mpd`
-- server-side HLS playlist rewrite
-- nested playlist and relative segment proxy
-- channel API:
-  - `GET /api/tv/channels`
-  - `GET /api/tv/playlist/{id}`
-  - `GET /api/tv/proxy/{id}?u=...`
+Fungsi:
+- player ringan langsung di browser
+- `hls.js` untuk HLS `.m3u8`
+- `dash.js` untuk DASH `.mpd`
+- rewrite playlist HLS di server supaya nested playlist dan segment path tetap jalan
+- proxy segment/manifest supaya CORS aman
+- public page tanpa login untuk konsumsi viewer
 
-HLS/DASH uses HTTP, so it belongs in the HTTP proxy layer, not Streams.
+API yang dipakai:
+- `GET /api/tv/channels` → daftar channel
+- `GET /api/tv/playlist/{id}` → playlist hasil rewrite
+- `GET /api/tv/proxy/{id}?u=...` → fetch manifest/segment upstream
+
+Catatan penting:
+- TV Portal itu **HTTP proxy**, jadi masuk layer Proxy & Routing, bukan Streams.
+- Kalau manifest/segment upstream tidak reachable, akses TV akan gagal lebih cepat setelah backend warning siap.
+- Untuk HLS, pastikan playlist master dan segment relative path benar; kalau tidak, player kosong walau endpoint hidup.
+- Untuk DASH, pastikan upstream `.mpd` bisa di-fetch utuh sebelum playback.
+
+## 🛡️ Proxy Host & WAF Host Toggle
+
+- Host baru default **WAF Off**.
+- Proteksi WAF bisa di-set `On`, `Detection Only`, atau `Off` per host.
+- Kalau upstream backend unreachable / port mati, TurboShield tampilkan warning page `404 NotFound` dengan teks `Upstream backend unreachable`.
+- Tujuan: jangan loading lama atau dianggap aktif padahal backend mati.

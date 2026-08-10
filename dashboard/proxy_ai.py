@@ -7,6 +7,7 @@ Fungsi:
 - AI integration config (provider, api_key, model, endpoint, n8n webhook) + test koneksi
 """
 import os, json, re, subprocess, ssl, socket, urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 from datetime import datetime, timezone
 import ratelimit as RL
@@ -63,6 +64,15 @@ def load_hosts():
         except Exception: return []
     return []
 
+def check_upstream(upstream: str, timeout: float = 2.0):
+    try:
+        host, port = upstream.rsplit(':', 1)
+        port = int(port)
+        with socket.create_connection((host, port), timeout=timeout):
+            return {"ok": True, "message": "upstream reachable"}
+    except Exception as e:
+        return {"ok": False, "message": f"upstream unreachable: {e}"}
+
 def save_hosts(h):
     HOSTS_DB.write_text(json.dumps(h, indent=2)); os.chmod(HOSTS_DB, 0o600)
 
@@ -74,6 +84,8 @@ def render_host_conf(h):
     ws = h.get("websocket", True)
     block_exploits = h.get("block_exploits", True)
     custom = h.get("custom_config", "") or ""
+    upstream_status = h.get("upstream_status") or check_upstream(up)
+    upstream_dead = not upstream_status.get("ok", False)
     ssl_on = h.get("ssl", {}).get("enabled", False)
     force_ssl = h.get("ssl", {}).get("force", False) and ssl_on
     waf_mode = h.get("waf_mode", "On")   # On | DetectionOnly | Off
@@ -94,16 +106,44 @@ def render_host_conf(h):
     if block_exploits:
         exploit_lines = ('    if ($request_uri ~* "(\\.\\./|\\.git|\\.env|/wp-admin|/xmlrpc)") { return 403; }\n')
 
+    if upstream_dead:
+        proxy_body = (
+            "        return 404 '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>404 NotFound</title><style>body{margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:Inter,Arial,sans-serif;text-align:center}h1{font-size:144px;line-height:1;margin:0;font-weight:800;letter-spacing:.02em}p{margin:16px 0 0;font-size:28px;opacity:.9}.sub{margin-top:10px;font-size:15px;color:#cbd5e1}</style></head><body><div><h1>404</h1><p>NotFound</p><div class=\"sub\">Upstream backend unreachable</div></div></body></html>';\n"
+        )
+    else:
+        proxy_body = (
+            f"        proxy_pass {up_host};\n"
+            "        proxy_http_version 1.1;\n"
+            "        proxy_set_header Host $host;\n"
+            "        proxy_set_header X-Real-IP $remote_addr;\n"
+            "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+            "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+            f"{ws_lines}"
+        )
+
     common_loc = (
+        "    proxy_intercept_errors on;\n"
+        "    error_page 403 /_turboshield_403.html;\n"
+        "    error_page 404 /_turboshield_404.html;\n"
+        "    error_page 502 503 504 =404 /_turboshield_404_upstream.html;\n"
+        "    location = /_turboshield_403.html {\n"
+        "        internal;\n"
+        "        default_type text/html;\n"
+        "        return 403 '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>403 Forbidden</title><style>body{margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:Inter,Arial,sans-serif;text-align:center}h1{font-size:144px;line-height:1;margin:0;font-weight:800;letter-spacing:.02em}p{margin:16px 0 0;font-size:28px;opacity:.9}</style></head><body><div><h1>403</h1><p>Forbidden</p></div></body></html>';\n"
+        "    }\n"
+        "    location = /_turboshield_404.html {\n"
+        "        internal;\n"
+        "        default_type text/html;\n"
+        "        return 404 '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>404 NotFound</title><style>body{margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:Inter,Arial,sans-serif;text-align:center}h1{font-size:144px;line-height:1;margin:0;font-weight:800;letter-spacing:.02em}p{margin:16px 0 0;font-size:28px;opacity:.9}</style></head><body><div><h1>404</h1><p>NotFound</p></div></body></html>';\n"
+        "    }\n"
+        "    location = /_turboshield_404_upstream.html {\n"
+        "        internal;\n"
+        "        default_type text/html;\n"
+        "        return 404 '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>404 NotFound</title><style>body{margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:Inter,Arial,sans-serif;text-align:center}h1{font-size:144px;line-height:1;margin:0;font-weight:800;letter-spacing:.02em}p{margin:16px 0 0;font-size:28px;opacity:.9}.sub{margin-top:10px;font-size:15px;color:#cbd5e1}</style></head><body><div><h1>404</h1><p>NotFound</p><div class=\"sub\">Upstream backend unreachable</div></div></body></html>';\n"
+        "    }\n"
         "    location / {\n"
         "        client_max_body_size 0;\n"
-        f"        proxy_pass {up_host};\n"
-        "        proxy_http_version 1.1;\n"
-        "        proxy_set_header Host $host;\n"
-        "        proxy_set_header X-Real-IP $remote_addr;\n"
-        "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
-        "        proxy_set_header X-Forwarded-Proto $scheme;\n"
-        f"{ws_lines}"
+        f"{proxy_body}"
         "    }\n"
         "    include includes/location_common.conf;\n"
     )
