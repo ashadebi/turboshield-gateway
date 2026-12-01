@@ -8,76 +8,118 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --navy:#1A2138; --blue:#4058B0; --lav:#EDF0F8; --page:#F5F6FA;
+  --navy:#1A2138; --blue:#4058B0; --blue-dark:#34489a; --lav:#EDF0F8; --page:#F5F6FA;
   --bg:#F5F6FA; --card:#ffffff; --line:#e1e5f0; --txt:#1A2138; --mut:#6b7394;
   --acc:#4058B0; --red:#d64550; --blu:#4058B0; --amb:#c77f2e; --sidebar:#1A2138;
+  --sidebar-txt:#c3c9e0; --sidebar-muted:#7079a3;
+  --input-bg:#ffffff; --input-border:#e1e5f0;
+  --shadow:0 2px 8px rgba(26,33,56,.05); --shadow-lg:0 8px 24px rgba(26,33,56,.10);
+  --radius:16px; --radius-sm:12px;
+  --success:#2c7a4b; --success-bg:#e8f5ec; --danger-bg:#fde8e8; --warn-bg:#fdf0e3;
 }
 body.dark{
-  --bg:#1A2138; --card:#232c47; --line:#33406a; --txt:#EDF0F8; --mut:#9aa3c7;
-  --lav:#2c3658; --page:#1A2138; --sidebar:#141a2e;
+  --bg:#141a2e; --card:#232c47; --line:#33406a; --txt:#EDF0F8; --mut:#9aa3c7;
+  --lav:#2c3658; --page:#141a2e; --sidebar:#10152a; --navy:#EDF0F8;
+  --sidebar-txt:#c3c9e0; --sidebar-muted:#7079a3;
+  --input-bg:#1b2340; --input-border:#33406a;
+  --shadow:0 2px 8px rgba(0,0,0,.30); --shadow-lg:0 8px 24px rgba(0,0,0,.40);
+  --success:#7ed6a0; --success-bg:#173a26; --danger-bg:#4a2023; --warn-bg:#4a3416;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--txt);display:flex;min-height:100vh}
 h1,h2,h3,.brand h1{font-family:'Poppins','Inter',sans-serif}
-/* Sidebar */
-.sidebar{width:250px;background:var(--sidebar);border-right:1px solid var(--line);padding:20px 0;position:fixed;height:100vh;overflow-y:auto}
+/* Sidebar — bisa di-collapse (desktop) / jadi drawer (mobile) */
+.sidebar{width:250px;background:var(--sidebar);border-right:1px solid var(--line);padding:20px 0;position:fixed;height:100vh;overflow-y:auto;z-index:40;transition:transform .25s ease,margin-left .25s ease}
 .brand{padding:0 20px 20px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:12px}
 .brand h1{font-size:18px;display:flex;align-items:center;gap:8px;color:#fff}
 .brand .v{font-size:11px;color:#9aa3c7;margin-top:4px}
-.nav a{display:flex;align-items:center;gap:10px;padding:12px 20px;color:#c3c9e0;text-decoration:none;font-size:14px;cursor:pointer;border-left:3px solid transparent;font-weight:500}
+.nav a{display:flex;align-items:center;gap:10px;padding:12px 20px;color:var(--sidebar-txt);text-decoration:none;font-size:14px;cursor:pointer;border-left:3px solid transparent;font-weight:500}
 .nav a:hover{background:rgba(64,88,176,.25);color:#fff}
 .nav a.active{background:var(--blue);color:#fff;border-left-color:#8ea1e8}
-.nav .sec{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#7079a3;padding:14px 20px 6px}
+.nav .sec{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--sidebar-muted);padding:14px 20px 6px}
 /* Main */
-.main{margin-left:250px;flex:1;padding:24px 28px}
-.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}
-.topbar h2{font-size:20px;color:var(--navy)}
+.main{margin-left:250px;flex:1;padding:24px 28px;min-width:0;transition:margin-left .25s ease}
+body.sidebar-collapsed .sidebar{transform:translateX(-100%)}
+body.sidebar-collapsed .main{margin-left:0}
+.sidebar-backdrop{display:none;position:fixed;inset:0;background:rgba(10,14,30,.5);z-index:30}
+body.sidebar-open .sidebar-backdrop{display:block}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+.topbar h2{font-size:20px;color:var(--txt)}
 .topbar .user{font-size:13px;color:var(--mut)}
 .topbar .user b{color:var(--txt)}
-.btn-out{background:#fff;color:var(--red);border:1px solid var(--red);border-radius:7px;padding:7px 14px;font-size:13px;cursor:pointer;margin-left:12px;font-weight:600}
+.hamburger{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-size:16px;cursor:pointer;font-weight:600;line-height:1}
+.hamburger:hover{border-color:var(--acc)}
+.btn-out{background:var(--card);color:var(--red);border:1px solid var(--red);border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;margin-left:12px;font-weight:600}
 .btn-out:hover{background:var(--red);color:#fff}
 .page{display:none}.page.active{display:block}
 /* Cards */
 .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
 @media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 2px 8px rgba(26,33,56,.05)}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 18px 22px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--acc)}
+.stat.g::before{background:#57b877}.stat.r::before{background:var(--red)}.stat.b::before{background:var(--blue)}.stat.a::before{background:var(--amb)}
 .stat .lbl{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px;font-weight:500}
-.stat .num{font-size:28px;font-weight:700;margin-top:8px;color:var(--navy);font-family:'Poppins',sans-serif}
+.stat .num{font-size:28px;font-weight:700;margin-top:8px;color:var(--txt);font-family:'Poppins',sans-serif}
 .stat .sub{font-size:11px;color:var(--mut);margin-top:4px}
-.stat.g .num{color:var(--blue)}.stat.r .num{color:var(--red)}.stat.b .num{color:var(--blue)}.stat.a .num{color:var(--amb)}
+.stat.g .num{color:var(--txt)}.stat.r .num{color:var(--red)}.stat.b .num{color:var(--txt)}.stat.a .num{color:var(--txt)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
 @media(max-width:1000px){.grid2{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(26,33,56,.05)}
-.panel h3{font-size:15px;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--navy)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow);overflow-x:auto}
+.panel h3{font-size:15px;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--txt)}
+.panel table{min-width:640px}
 table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{position:sticky;top:0;z-index:1}
 th{text-align:left;color:var(--mut);font-weight:600;padding:9px;border-bottom:2px solid var(--line);font-size:11px;text-transform:uppercase;background:var(--lav)}
 td{padding:9px;border-bottom:1px solid var(--lav);color:var(--txt)}
 tbody tr:hover{background:var(--lav)}
-.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
-.badge.sqli{background:#fde8e8;color:#c0392b}.badge.xss{background:#fdf0e3;color:#b9761f}
-.badge.rce{background:#f6e8f5;color:#a4359a}.badge.lfi{background:#e5edfb;color:#2f4fb0}
-.badge.anomaly{background:#eef6e6;color:#5a8a2e}.badge.def{background:var(--lav);color:#6b7394}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;border:1px solid transparent;white-space:nowrap}
+.badge.sqli{background:var(--danger-bg);color:#c0392b;border-color:#f0b8bc}.badge.xss{background:var(--warn-bg);color:#b9761f;border-color:#e8c99f}
+.badge.rce{background:#f6e8f5;color:#a4359a;border-color:#e3b8e0}.badge.lfi{background:#e5edfb;color:#2f4fb0;border-color:#b9c4e8}
+.badge.anomaly{background:var(--success-bg);color:var(--success);border-color:#9ed6ae}.badge.def{background:var(--lav);color:var(--mut)}
+body.dark .badge.sqli{color:#ff9d9d}body.dark .badge.xss{color:#ffcf8a}body.dark .badge.rce{color:#e8a6e4}body.dark .badge.lfi{color:#a8bfff}
 .mono{font-family:'SFMono-Regular',Consolas,monospace;font-size:12px}
 .bar{height:8px;background:var(--lav);border-radius:4px;overflow:hidden;margin-top:6px}
 .bar>div{height:100%;border-radius:4px;background:var(--blue)}
 label{display:block;font-size:12px;color:var(--mut);margin:14px 0 6px;font-weight:500}
-select,input,textarea{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:10px;font-size:14px;font-family:inherit}
+select,input,textarea{width:100%;background:var(--input-bg);border:1px solid var(--input-border);border-radius:10px;color:var(--txt);padding:10px;font-size:14px;font-family:inherit}
 select:focus,input:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(64,88,176,.12)}
-button.save{margin-top:18px;background:var(--blue);color:#fff;border:none;border-radius:8px;padding:11px 20px;font-weight:600;cursor:pointer;font-family:inherit}
-button.save:hover{background:#34489a}
-.toggle-row{display:flex;gap:10px;margin-top:8px}
-.toggle-row .opt{flex:1;text-align:center;padding:12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;background:#fff}
+button.save{margin-top:18px;background:var(--blue);color:#fff;border:none;border-radius:10px;padding:11px 20px;font-weight:600;cursor:pointer;font-family:inherit}
+button.save:hover{background:var(--blue-dark)}
+button.save.secondary{background:var(--lav);color:var(--txt)}
+.toggle-row{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
+.toggle-row .opt{flex:1;min-width:140px;text-align:center;padding:12px;border:1px solid var(--input-border);border-radius:var(--radius-sm);cursor:pointer;font-size:13px;font-weight:600;background:var(--input-bg);color:var(--txt)}
 .toggle-row .opt.on{border-color:var(--blue);background:var(--lav);color:var(--blue)}
-.msg{margin-top:14px;padding:10px;border-radius:8px;font-size:13px;display:none}
-.msg.ok{background:#e8f5ec;border:1px solid #57b877;color:#2c7a4b;display:block}
-.msg.err{background:#fde8e8;border:1px solid var(--red);color:#c0392b;display:block}
-.soon{background:var(--lav);border:1px dashed var(--blue);border-radius:10px;padding:20px;color:var(--navy);font-size:13px;text-align:center;margin-top:14px}
+.msg{margin-top:14px;padding:10px;border-radius:10px;font-size:13px;display:none}
+.msg.ok{background:var(--success-bg);border:1px solid #57b877;color:var(--success);display:block}
+.msg.err{background:var(--danger-bg);border:1px solid var(--red);color:#c0392b;display:block}
+body.dark .msg.err{color:#ff9d9d}
+.soon{background:var(--lav);border:1px dashed var(--blue);border-radius:10px;padding:20px;color:var(--txt);font-size:13px;text-align:center;margin-top:14px}
 .pill{font-size:11px;padding:2px 8px;border-radius:20px;background:var(--lav);color:var(--blue);border:1px solid #b9c4e8}
-.pill.off{background:#fde8e8;color:var(--red);border-color:#f0b8bc}
-.pill.det{background:#fdf0e3;color:var(--amb);border-color:#e8c99f}
+.pill.off{background:var(--danger-bg);color:var(--red);border-color:#f0b8bc}
+.pill.det{background:var(--warn-bg);color:var(--amb);border-color:#e8c99f}
+/* Filter bar Threat Log */
+.filter-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
+.filter-bar .fld{flex:1;min-width:150px}
+.filter-bar label{margin:0 0 6px}
+.filter-bar button.save{margin-top:0}
+/* Responsive */
+@media(max-width:1000px){
+  .sidebar{transform:translateX(-100%)}
+  body.sidebar-open .sidebar{transform:translateX(0)}
+  .main{margin-left:0}
+  body.sidebar-collapsed .sidebar{transform:translateX(-100%)}
+}
+@media(max-width:640px){
+  .main{padding:16px}
+  .cards{grid-template-columns:1fr}
+  .topbar h2{font-size:17px}
+  .stat .num{font-size:24px}
+  .panel{padding:16px}
+}
 </style></head>
 <body>
-<div class="sidebar">
+<div class="sidebar-backdrop" onclick="toggleSidebar()"></div>
+<div class="sidebar" id="sidebar">
   <div class="brand"><h1><img src="/assets/logo-64.png" alt="TurboShield" width="26" height="26" style="vertical-align:middle;margin-right:4px"> TurboShield</h1><div class="v">Gateway v1.0 · WAF Console</div></div>
   <div class="nav" id="nav">
     <div class="sec">Utama</div>
@@ -98,7 +140,10 @@ button.save:hover{background:#34489a}
 </div>
 <div class="main">
   <div class="topbar">
-    <h2 id="ptitle">Dashboard</h2>
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="hamburger" id="hamburger" onclick="toggleSidebar()" title="Menu" aria-label="Toggle sidebar">☰</button>
+      <h2 id="ptitle">Dashboard</h2>
+    </div>
     <div style="display:flex;align-items:center;gap:10px">
       <select id="lang-sel" onchange="setLang(this.value)" style="width:auto;padding:6px 10px;font-size:13px">
         <option value="id">🇮🇩 Indonesia</option>
@@ -173,7 +218,15 @@ button.save:hover{background:#34489a}
   <!-- THREATS -->
   <div class="page" id="p-threats">
     <div class="panel"><h3>🚨 Threat Log Lengkap</h3>
-      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Pesan Rule</th></tr></thead>
+      <div class="filter-bar">
+        <div class="fld"><label>Cari (IP / URI)</label><input id="th-q" placeholder="contoh: 1.2.3.4 atau /wp-admin"/></div>
+        <div class="fld"><label>Kategori</label><select id="th-cat"><option value="">Semua kategori</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
+        <div class="fld"><label>IP</label><input id="th-ip" placeholder="contoh: 203.0.113.10"/></div>
+        <button class="save" onclick="loadThreats()">🔍 Terapkan</button>
+        <button class="save secondary" onclick="resetThreatFilters()">↺ Reset</button>
+      </div>
+      <p style="color:var(--mut);font-size:12px;margin-bottom:10px" id="threats-total"></p>
+      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Jumlah</th><th>Pesan Rule</th></tr></thead>
       <tbody id="threats-tbl"></tbody></table>
     </div>
   </div>
@@ -405,6 +458,12 @@ button.save:hover{background:#34489a}
         <div><label>Chat ID (tujuan notifikasi)</label><input id="tg-chat" placeholder="mis. 8138695"/></div>
       </div>
       <label style="margin-top:10px"><input type="checkbox" id="tg-notify" checked style="width:auto"> Kirim password admin ke Telegram saat setup</label>
+      <label style="margin-top:10px"><input type="checkbox" id="tg-notify-attacks" checked style="width:auto"> Kirim alert serangan ke Telegram</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Ambang alert (serangan per IP, default 5)</label><input id="tg-threshold" type="number" min="1" max="100" value="5"/></div>
+        <div><label>Cooldown alert (menit, default 15)</label><input id="tg-cooldown" type="number" min="1" max="1440" value="15"/></div>
+      </div>
+      <p style="color:var(--mut);font-size:12px;margin-top:8px">RCE / SQLi di-alert lebih cepat (≥2x dalam 10 menit), kategori lain ikut ambang di atas. Satu IP+kategori tidak di-alert ulang selama cooldown.</p>
       <div style="margin-top:14px">
         <button class="save" onclick="testTG()">🔌 Uji Koneksi (kirim pesan tes)</button>
         <button class="save" onclick="saveTG()">💾 Simpan</button>
@@ -503,10 +562,22 @@ async function saveCustom(){
     else{m.className='msg err';m.textContent='⚠️ Tersimpan tapi reload gagal: '+j.reload_msg;}
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
+function resetThreatFilters(){
+  document.getElementById('th-q').value='';document.getElementById('th-cat').value='';document.getElementById('th-ip').value='';
+  loadThreats();
+}
 async function loadThreats(){
-  const r=await fetch('/api/threats');const j=await r.json();const t=document.getElementById('threats-tbl');
-  if(!j.threats.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';return;}
-  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${(x.time||'').slice(0,25)}</td><td class="mono">${x.ip}</td><td>${x.method}</td><td class="mono">${x.uri}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono" style="font-size:11px">${(x.messages||[]).join('; ').slice(0,80)}</td></tr>`).join('');
+  const params=new URLSearchParams();
+  const q=document.getElementById('th-q').value.trim();
+  const cat=document.getElementById('th-cat').value;
+  const ip=document.getElementById('th-ip').value.trim();
+  if(q)params.set('q',q); if(cat)params.set('category',cat); if(ip)params.set('ip',ip);
+  const qs=params.toString();
+  const r=await fetch('/api/threats'+(qs?'?'+qs:''));const j=await r.json();const t=document.getElementById('threats-tbl');
+  const totalEl=document.getElementById('threats-total');
+  if(totalEl)totalEl.textContent=(j.total!==undefined?j.total:j.threats.length)+' serangan tercatat (persisten di SQLite).';
+  if(!j.threats.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';return;}
+  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${(x.time||'').slice(0,25)}</td><td class="mono">${x.ip}</td><td>${x.method}</td><td class="mono">${x.uri}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono">${x.count||1}x</td><td class="mono" style="font-size:11px">${(x.messages||[]).join('; ').slice(0,80)}</td></tr>`).join('');
 }
 async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/';}
 
@@ -676,6 +747,9 @@ async function loadIntegrations(){
   const tg=c.telegram||{};document.getElementById('tg-chat').value=tg.chat_id||'';
   document.getElementById('tg-token').placeholder=tg.token?('tersimpan: '+tg.token):'token bot (kosongkan = tak berubah)';
   document.getElementById('tg-notify').checked=tg.notify_setup!==false;
+  document.getElementById('tg-notify-attacks').checked=tg.notify_attacks!==false;
+  document.getElementById('tg-threshold').value=tg.attack_threshold||5;
+  document.getElementById('tg-cooldown').value=tg.alert_cooldown_minutes||15;
 }
 
 // ============ RATE LIMITING ============
@@ -818,10 +892,23 @@ async function testTG(){const m=document.getElementById('tg-msg');m.className='m
     const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
 async function saveTG(){const m=document.getElementById('tg-msg');
-  const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value,notify_setup:document.getElementById('tg-notify').checked});
+  const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value,notify_setup:document.getElementById('tg-notify').checked,notify_attacks:document.getElementById('tg-notify-attacks').checked,attack_threshold:document.getElementById('tg-threshold').value,alert_cooldown_minutes:document.getElementById('tg-cooldown').value});
   try{const r=await fetch('/api/integration/telegram',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
     await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Telegram tersimpan.';loadIntegrations();
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
+
+// ============ SIDEBAR (collapse desktop / drawer mobile) ============
+function toggleSidebar(){
+  if(window.innerWidth<=1000){document.body.classList.toggle('sidebar-open');}
+  else{
+    const collapsed=document.body.classList.toggle('sidebar-collapsed');
+    try{localStorage.setItem('ts_sidebar',collapsed?'collapsed':'open');}catch(_e){}
+  }
+}
+(function initSidebar(){
+  try{if(localStorage.getItem('ts_sidebar')==='collapsed'&&window.innerWidth>1000){document.body.classList.add('sidebar-collapsed');}}catch(_e){}
+})();
+nav.addEventListener('click',e=>{if(window.innerWidth<=1000){document.body.classList.remove('sidebar-open');}});
 
 // ============ THEME ============
 function toggleTheme(){const dark=document.body.classList.toggle('dark');

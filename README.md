@@ -19,12 +19,24 @@
 | **Security Engines** | Coraza/ModSecurity sebagai primary WAF + CrowdSec sebagai IPS/reputation layer dengan firewall bouncer. |
 | **SSL Manager** | Let's Encrypt otomatis (certbot) **atau** upload sertifikat sendiri, per-host. |
 | **AI Integration** | Gemini / OpenAI / Claude / OpenRouter / Ollama / Custom + n8n webhook. Test koneksi. |
-| **Monitoring** | LibreNMS (X-Auth-Token), Telegram bot (alert + kirim password admin saat setup). |
+| **Monitoring** | LibreNMS (X-Auth-Token), Telegram bot (alert serangan + kirim password admin saat setup). |
+| **Threat Log Persisten** | Log serangan disimpan di SQLite (`dashboard/data/threats.db`), tahan logrotate, bisa difilter (kategori / IP / kata kunci). Detail: [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md). |
 | **i18n & Theme** | Bahasa **Indonesia / English**, tema **Dark / Light**. |
 | **Real IP** | IP publik asli klien tercatat di log (Docker `userland-proxy:false` + nginx `real_ip`). |
 | **Hardening** | Script instalasi Docker + hardening CIS-inspired (lihat `scripts/`). |
 
 ---
+
+## 🛡️ Log Serangan Persisten + Alert Telegram
+
+Dulu: Threat Log cuma baca ulang `modsec_audit.log` di memori (max 200 event) dan hilang saat logrotate. Sekarang:
+
+- **Persisten:** setiap pola serangan unik (IP + method + URI + kategori + pesan pertama) disimpan sekali di SQLite `dashboard/data/threats.db`, kemunculan ulang menaikkan kolom `count` — aman dari logrotate karena dedup pakai fingerprint, bukan offset file.
+- **Filter di UI:** halaman Threat Log bisa filter kategori, IP, dan kata kunci (IP/URI), plus kolom Jumlah (`count`).
+- **Alert Telegram:** di Integrasi → Telegram, aktifkan "Kirim alert serangan ke Telegram", atur ambang (default 5 serangan/IP dalam 10 menit) dan cooldown (default 15 menit). RCE / SQLi di-alert lebih cepat (≥2x). Alert dikirim saat dashboard dibuka (`/api/overview` / `/api/threats`) — bukan background daemon.
+- **Config:** token + chat ID Telegram disimpan seperti sebelumnya di `dashboard/data/ai_config.json` (field `telegram`), ditambah `notify_attacks`, `attack_threshold`, `alert_cooldown_minutes`.
+
+Detail lengkap: [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md).
 
 ## 🚀 Instalasi Cepat
 
@@ -87,6 +99,7 @@ Recommended mode: Coraza/ModSecurity stays primary WAF; CrowdSec reads nginx/Mod
 - [`docs/REAL-IP.md`](docs/REAL-IP.md) — cara IP publik asli tercatat (Docker + nginx)
 - [`docs/HARDENING.md`](docs/HARDENING.md) — hardening Docker & host
 - [`docs/USAGE.md`](docs/USAGE.md) — panduan pakai dashboard per menu
+- [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md) — log serangan persisten + alert Telegram
 
 ---
 
@@ -97,6 +110,7 @@ turboshield/
 ├── docker-compose.yml          # stack: waf + dashboard + testapp + stream + optional crowdsec
 ├── dashboard/                  # FastAPI app (backend + static UI)
 │   ├── app.py                  # API: auth, WAF, proxy, SSL, AI, monitoring
+│   ├── threat_store.py         # log serangan persisten (SQLite) + throttle alert
 │   ├── proxy_ai.py             # proxy host generator + SSL + integrasi
 │   ├── stream_proxy.py         # TCP/UDP stream CRUD + nginx stream config
 │   └── static/                 # setup.html, login.html, dashboard.html, tv.html

@@ -4,9 +4,14 @@ Menyediakan: setup wizard (first-run), login/session, system health, threat feed
 (dari ModSecurity audit log), dan kontrol WAF (engine mode, anomaly threshold, custom rules).
 """
 import os, json, secrets, hashlib, time, subprocess, re, uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from collections import deque, Counter
+
+try:
+    import threat_store as TS
+except Exception:  # jalankan tanpa DB bila modul tak tersedia
+    TS = None
 
 from fastapi import FastAPI, Request, Response, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -99,8 +104,8 @@ SecAction "id:90000,phase:1,pass,nolog,\\
     except Exception: pass
 
 # ---------------- Util threat feed ----------------
-def parse_threats(limit=200):
-    """Parse ModSecurity JSON audit log -> daftar serangan terbaru."""
+def _parse_threats_legacy(limit=200):
+    """Parser lama: baca audit log langsung (fallback bila DB gagal)."""
     events = deque(maxlen=limit)
     p = Path(AUDIT_LOG)
     if not p.exists(): return []
@@ -136,6 +141,72 @@ def parse_threats(limit=200):
     except Exception:
         return list(events)[::-1]
     return list(events)[::-1]
+
+
+def parse_threats(limit=200):
+    """Daftar serangan terbaru — dari SQLite (threat_store), fallback legacy."""
+    if TS is not None:
+        try:
+            TS.sync_from_audit_log(AUDIT_LOG)
+            return TS.query_threats(limit=limit)
+        except Exception:
+            pass
+    return _parse_threats_legacy(limit)
+
+
+def maybe_alert_threats():
+    """Kirim alert Telegram untuk IP/kategori yang melewati ambang.
+
+    Dipanggil di akhir /api/overview dan /api/threats. Tidak pernah
+    menggagalkan response: semua kegagalan ditangkap di sini.
+    """
+    if TS is None:
+        return
+    try:
+        import proxy_ai as _px
+        tg = _px.load_ai().get("telegram", {})
+        if not tg.get("token") or not tg.get("chat_id"):
+            return
+        if not tg.get("notify_attacks", True):
+            return
+        try:
+            threshold = int(tg.get("attack_threshold", 5) or 5)
+        except Exception:
+            threshold = 5
+        try:
+            cooldown = int(tg.get("alert_cooldown_minutes", 15) or 15)
+        except Exception:
+            cooldown = 15
+        TS.sync_from_audit_log(AUDIT_LOG)
+        seen = set()
+        for event in TS.query_threats(limit=100):
+            ip = event.get("ip") or ""
+            if not ip:
+                continue
+            for cat in event.get("categories") or ["anomaly"]:
+                key = (ip, cat)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if not TS.should_alert(ip, cat, threshold=threshold,
+                                       cooldown_minutes=cooldown):
+                    continue
+                count = int(event.get("count") or 1)
+                wib = datetime.now(timezone.utc).astimezone(
+                    timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB")
+                text = (
+                    "🛡️ TurboShield Alert\n"
+                    f"IP: {ip}\n"
+                    f"Serangan: {count}x ({cat})\n"
+                    f"URI terakhir: {event.get('uri') or '-'}\n"
+                    f"Waktu: {wib}"
+                )
+                ok, _msg = _px.send_telegram(tg["token"], tg["chat_id"], text)
+                if ok:
+                    TS.record_alert(ip, cat)
+    except Exception:
+        pass
+
 
 # ---------------- Util system health ----------------
 def system_health():
@@ -230,11 +301,30 @@ def api_logout(request: Request):
 @app.get("/api/overview")
 def api_overview(email: str = Depends(require_auth)):
     threats = parse_threats(200)
+    if TS is not None:
+        try:
+            st = TS.stats()
+            result = {
+                "health": system_health(),
+                "waf": waf_status(),
+                "threat_total": st["total"],
+                "threat_by_cat": st["by_category"],
+                "top_ips": st["top_ips"],
+                "recent": threats[:20],
+                "admin_email": email,
+            }
+            try:
+                maybe_alert_threats()
+            except Exception:
+                pass
+            return result
+        except Exception:
+            pass
     cat = Counter()
     for t in threats:
         for c in t["categories"]: cat[c] += 1
     top_ip = Counter(t["ip"] for t in threats if t["ip"])
-    return {
+    result = {
         "health": system_health(),
         "waf": waf_status(),
         "threat_total": len(threats),
@@ -243,10 +333,45 @@ def api_overview(email: str = Depends(require_auth)):
         "recent": threats[:20],
         "admin_email": email,
     }
+    try:
+        maybe_alert_threats()
+    except Exception:
+        pass
+    return result
 
 @app.get("/api/threats")
-def api_threats(email: str = Depends(require_auth)):
-    return {"threats": parse_threats(200)}
+def api_threats(email: str = Depends(require_auth),
+                category: str = "", ip: str = "", q: str = "",
+                since: str = "", limit: int = 200, offset: int = 0):
+    limit = max(1, min(int(limit or 200), 500))
+    offset = max(0, int(offset or 0))
+    if TS is not None:
+        try:
+            TS.sync_from_audit_log(AUDIT_LOG)
+            threats = TS.query_threats(limit=limit, offset=offset,
+                                       category=category or None,
+                                       ip=ip or None, q=q or None,
+                                       since=since or None)
+            if category or ip or q or since:
+                total = len(TS.query_threats(limit=500, offset=0,
+                                             category=category or None,
+                                             ip=ip or None, q=q or None,
+                                             since=since or None))
+            else:
+                total = TS.stats()["total"]
+            try:
+                maybe_alert_threats()
+            except Exception:
+                pass
+            return {"threats": threats, "total": total}
+        except Exception:
+            pass
+    threats = parse_threats(200)
+    try:
+        maybe_alert_threats()
+    except Exception:
+        pass
+    return {"threats": threats, "total": len(threats)}
 
 @app.get("/api/waf")
 def api_waf_get(email: str = Depends(require_auth)):
@@ -554,13 +679,33 @@ def api_librenms_test(email: str = Depends(require_auth),
 @app.post("/api/integration/telegram")
 def api_tg_save(email: str = Depends(require_auth),
                 token: str = Form(""), chat_id: str = Form(""),
-                notify_setup: str = Form("true")):
+                notify_setup: str = Form("true"),
+                notify_attacks: str = Form(""), attack_threshold: str = Form(""),
+                alert_cooldown_minutes: str = Form("")):
     cfg = PX.load_ai()
     old = cfg.get("telegram", {})
     if not token and old.get("token"):
         token = old["token"]
+    # Pertahankan nilai lama bila field baru tidak dikirim (form lama).
+    if notify_attacks == "":
+        notify_attacks_val = old.get("notify_attacks", True)
+    else:
+        notify_attacks_val = notify_attacks == "true"
+    try:
+        threshold_val = int(attack_threshold) if attack_threshold != "" else int(old.get("attack_threshold", 5) or 5)
+    except Exception:
+        threshold_val = 5
+    threshold_val = max(1, min(threshold_val, 100))
+    try:
+        cooldown_val = int(alert_cooldown_minutes) if alert_cooldown_minutes != "" else int(old.get("alert_cooldown_minutes", 15) or 15)
+    except Exception:
+        cooldown_val = 15
+    cooldown_val = max(1, min(cooldown_val, 1440))
     cfg["telegram"] = {"token": token, "chat_id": chat_id.strip(),
-                       "notify_setup": notify_setup == "true"}
+                       "notify_setup": notify_setup == "true",
+                       "notify_attacks": bool(notify_attacks_val),
+                       "attack_threshold": threshold_val,
+                       "alert_cooldown_minutes": cooldown_val}
     PX.save_ai(cfg)
     return {"status": "ok", "config": PX._masked(cfg)}
 
