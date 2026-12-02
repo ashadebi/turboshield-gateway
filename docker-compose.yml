@@ -103,7 +103,7 @@ services:
     restart: unless-stopped
     networks: [tsnet]
     ports:
-      - "8181:8181"
+      - "${TS_BIND_IP:-127.0.0.1}:8181:8181"  # P0.3: jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
     working_dir: /app
     environment:
       TS_WAF_CONTAINER: "ts-waf"

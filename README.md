@@ -38,6 +38,23 @@ Dulu: Threat Log cuma baca ulang `modsec_audit.log` di memori (max 200 event) da
 
 Detail lengkap: [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md).
 
+## 🔒 Hardening Panel — P0.3 (2 Des 2026)
+
+- **Stored XSS diperbaiki:** semua nilai dari server/log di-escape (`esc()`)
+  sebelum masuk `innerHTML`; handler `onclick` berbasis index, bukan nilai.
+- **Security header:** CSP + `X-Content-Type-Options: nosniff` +
+  `X-Frame-Options: DENY` + `Referrer-Policy: no-referrer` di semua respons.
+  Catatan: `script-src` masih mengandung `'unsafe-inline'` karena JS
+  dashboard inline — lihat [`docs/SECURITY-P0.3.md`](docs/SECURITY-P0.3.md).
+- **Token CSRF:** token per sesi untuk semua POST terautentikasi
+  (`GET /api/csrf`); login/setup memakai double-submit cookie `ts_csrf`.
+  POST tanpa token valid -> 403.
+- **Bind dashboard:** `docker-compose.yml` memakai
+  `"${TS_BIND_IP:-127.0.0.1}:8181:8181"` — isi `TS_BIND_IP` dengan IP
+  Tailscale/LAN host (vsaas `10.1.1.62`, host 84 `10.1.1.230`).
+
+Detail lengkap: [`docs/SECURITY-P0.3.md`](docs/SECURITY-P0.3.md).
+
 ## 🚀 Instalasi Cepat
 
 ```bash

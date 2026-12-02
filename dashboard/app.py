@@ -29,6 +29,53 @@ WAF_CT     = os.environ.get("TS_WAF_CONTAINER", "ts-waf")
 
 app = FastAPI(title="TurboShield Gateway", docs_url=None, redoc_url=None)
 
+# ---------------- Security headers + CSRF (P0.3) ----------------
+# CSP: 'unsafe-inline' TERPAKSA — seluruh JS dashboard inline + 37 onclick +
+# Chart.js dari CDN. Tanpa itu dashboard mati total. Follow-up P1:
+# eksternalisasi JS + addEventListener -> nonce CSP. Yang tetap diblokir
+# CSP ini: resource eksternal di luar jsdelivr/fonts, object/plugin,
+# framing, dan form-action ke luar origin.
+CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+       "frame-ancestors 'none'")
+
+def _csrf_ok(request: Request) -> bool:
+    """Validasi token CSRF untuk POST /api/*.
+    /api/login & /api/setup (belum ada sesi): double-submit cookie ts_csrf.
+    Endpoint lain: token terikat sesi (sessions.json). Tanpa sesi valid,
+    serahkan ke require_auth (401) — jangan bocorkan 403."""
+    token = request.headers.get("x-csrf-token") or ""
+    if not token:
+        return False
+    path = request.url.path
+    if path in ("/api/login", "/api/setup"):
+        return secrets.compare_digest(token, request.cookies.get("ts_csrf") or "")
+    rec = load_sessions().get(request.cookies.get("ts_session") or "")
+    if not rec or time.time() - rec.get("ts", 0) > 86400:
+        return True  # belum login -> require_auth yang akan 401
+    return bool(rec.get("csrf")) and secrets.compare_digest(token, rec["csrf"])
+
+from starlette.middleware.base import BaseHTTPMiddleware
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        if request.method == "POST" and request.url.path.startswith("/api/"):
+            if not _csrf_ok(request):
+                return JSONResponse({"detail": "csrf token tidak valid"}, status_code=403)
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = CSP
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        if "ts_csrf" not in request.cookies:
+            resp.set_cookie("ts_csrf", secrets.token_urlsafe(24),
+                            samesite="lax", max_age=86400, path="/")
+        return resp
+
+app.add_middleware(SecurityHeadersMiddleware)
+
 # ---------------- Util auth ----------------
 def _hash(pw: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 200_000).hex()
@@ -55,7 +102,7 @@ def save_sessions(s):
 
 def new_session(email):
     s = load_sessions(); tok = secrets.token_urlsafe(32)
-    s[tok] = {"email": email, "ts": time.time()}
+    s[tok] = {"email": email, "ts": time.time(), "csrf": secrets.token_urlsafe(32)}
     save_sessions(s); return tok
 
 def valid_session(tok):
@@ -287,7 +334,8 @@ def api_login(response: Response, email: str = Form(...), password: str = Form(.
     if email.strip().lower() != a["email"].lower() or _hash(password, a["salt"]) != a["hash"]:
         raise HTTPException(401, "Email atau password salah.")
     tok = new_session(a["email"])
-    r = JSONResponse({"status": "ok"})
+    csrf = load_sessions().get(tok, {}).get("csrf", "")
+    r = JSONResponse({"status": "ok", "csrf_token": csrf})
     r.set_cookie("ts_session", tok, httponly=True, samesite="lax", max_age=86400)
     return r
 
@@ -296,6 +344,15 @@ def api_logout(request: Request):
     tok = request.cookies.get("ts_session")
     s = load_sessions(); s.pop(tok, None); save_sessions(s)
     r = JSONResponse({"status": "ok"}); r.delete_cookie("ts_session"); return r
+
+@app.get("/api/csrf")
+def api_csrf(request: Request, email: str = Depends(require_auth)):
+    """Token CSRF terikat sesi — diambil frontend setelah login (P0.3)."""
+    tok = request.cookies.get("ts_session")
+    s = load_sessions(); rec = s.get(tok) or {}
+    if not rec.get("csrf"):
+        rec["csrf"] = secrets.token_urlsafe(32); s[tok] = rec; save_sessions(s)
+    return {"csrf_token": rec["csrf"]}
 
 # ================= ROUTES: DATA (protected) =================
 @app.get("/api/overview")

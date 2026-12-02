@@ -66,13 +66,15 @@ const TR={
 function tr(l){localStorage.setItem('ts_lang',l);document.getElementById('lang').value=l;
   for(const id in TR){const e=document.getElementById(id);if(e)e.innerHTML=TR[id][l];}}
 tr(localStorage.getItem('ts_lang')||'id');
+// P0.3: token CSRF double-submit — dibaca dari cookie ts_csrf (di-set server).
+function getCookie(n){const m=document.cookie.match(new RegExp('(?:^|; )'+n+'=([^;]*)'));return m?decodeURIComponent(m[1]):'';}
 async function doSetup(){
   const email=document.getElementById('email').value.trim();
   const err=document.getElementById('err'); err.textContent='';
   if(!email.includes('@')){err.textContent='Masukkan email yang valid.';return;}
   const b=new URLSearchParams({email});
   try{
-    const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+    const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':getCookie('ts_csrf')},body:b});
     const j=await r.json();
     if(!r.ok){err.textContent=j.detail||'Gagal setup.';return;}
     document.getElementById('d-email').textContent=j.email;

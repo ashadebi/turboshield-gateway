@@ -489,8 +489,14 @@ nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
   if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();
 });
 function badge(c){const m={sqli:'SQL Injection',xss:'XSS',rce:'RCE',lfi:'LFI/Traversal',anomaly:'Anomaly'};
-  const cls=['sqli','xss','rce','lfi','anomaly'].includes(c)?c:'def';return `<span class="badge ${cls}">${m[c]||c}</span>`;}
+  const cls=['sqli','xss','rce','lfi','anomaly'].includes(c)?c:'def';return `<span class="badge ${cls}">${esc(m[c]||c)}</span>`;}
 
+let CSRF='';
+// P0.3: escape HTML — semua nilai dari server/log WAJIB lewat esc() sebelum masuk innerHTML.
+function esc(v){return String(v===null||v===undefined?'':v).replace(/[&<>"'\/]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;','/':'&#x2F;'}[c]));}
+// P0.3: token CSRF terikat sesi (diambil dari /api/csrf setelah login).
+async function loadCsrf(){try{const r=await fetch('/api/csrf');if(r.ok){const j=await r.json();CSRF=j.csrf_token||'';}}catch(e){}}
+function post(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':CSRF},body:body||new URLSearchParams()});}
 async function loadOverview(){
   try{
     const r=await fetch('/api/overview');if(r.status===401){location.href='/';return;}
@@ -511,12 +517,12 @@ async function loadOverview(){
       <tr><td>🧠 Memori</td><td class="mono">${h.mem_used_gb} / ${h.mem_total_gb} GB (${h.mem_percent}%)</td></tr>
       <tr><td>💾 Disk</td><td class="mono">${h.disk_free_gb} / ${h.disk_total_gb} GB bebas</td></tr>
       <tr><td>🌡️ Suhu CPU</td><td class="mono">${h.temp_c!==null?h.temp_c+' °C':'N/A (VPS)'}</td></tr>
-      <tr><td>🛡️ WAF</td><td class="mono">${j.waf.state} / ${j.waf.health}</td></tr>
-      <tr><td>⏱️ Boot</td><td class="mono">${h.boot}</td></tr>`;
+      <tr><td>🛡️ WAF</td><td class="mono">${esc(j.waf.state)} / ${esc(j.waf.health)}</td></tr>
+      <tr><td>⏱️ Boot</td><td class="mono">${esc(h.boot)}</td></tr>`;
     // recent
     const rt=document.getElementById('recent-tbl');
     if(!j.recent.length){rt.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';}
-    else{rt.innerHTML=j.recent.map(t=>`<tr><td class="mono">${(t.time||'').slice(0,25)}</td><td class="mono">${t.ip}</td><td>${t.method}</td><td class="mono">${t.uri}</td><td>${t.categories.map(badge).join(' ')}</td><td class="mono">${t.status}</td></tr>`).join('');}
+    else{rt.innerHTML=j.recent.map(t=>`<tr><td class="mono">${esc((t.time||'').slice(0,25))}</td><td class="mono">${esc(t.ip)}</td><td>${esc(t.method)}</td><td class="mono">${esc(t.uri)}</td><td>${t.categories.map(badge).join(' ')}</td><td class="mono">${esc(t.status)}</td></tr>`).join('');}
     // chart
     const cats=j.threat_by_cat||{};const labels=Object.keys(cats),data=Object.values(cats);
     const canvas=document.getElementById('chart-cat');
@@ -547,7 +553,7 @@ document.getElementById('mode-toggle').addEventListener('click',e=>{const o=e.ta
 async function saveWaf(){
   const b=new URLSearchParams({engine_mode:curMode,anomaly_threshold:document.getElementById('thr').value});
   const m=document.getElementById('waf-msg');
-  try{const r=await fetch('/api/waf',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/waf',b);
     const j=await r.json();
     if(j.status==='ok'){m.className='msg ok';m.textContent='✅ Tersimpan & WAF di-reload. Mode: '+j.engine_mode+', threshold: '+j.anomaly_threshold;setPill(j.engine_mode);}
     else{m.className='msg err';m.textContent='⚠️ Tersimpan tapi reload gagal: '+j.reload_msg;}
@@ -556,7 +562,7 @@ async function saveWaf(){
 async function saveCustom(){
   const b=new URLSearchParams({content:document.getElementById('custom').value});
   const m=document.getElementById('custom-msg');
-  try{const r=await fetch('/api/custom-rules',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/custom-rules',b);
     const j=await r.json();
     if(j.status==='ok'){m.className='msg ok';m.textContent='✅ Custom rules tersimpan & WAF di-reload.';}
     else{m.className='msg err';m.textContent='⚠️ Tersimpan tapi reload gagal: '+j.reload_msg;}
@@ -577,9 +583,9 @@ async function loadThreats(){
   const totalEl=document.getElementById('threats-total');
   if(totalEl)totalEl.textContent=(j.total!==undefined?j.total:j.threats.length)+' serangan tercatat (persisten di SQLite).';
   if(!j.threats.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';return;}
-  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${(x.time||'').slice(0,25)}</td><td class="mono">${x.ip}</td><td>${x.method}</td><td class="mono">${x.uri}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono">${x.count||1}x</td><td class="mono" style="font-size:11px">${(x.messages||[]).join('; ').slice(0,80)}</td></tr>`).join('');
+  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${esc((x.time||'').slice(0,25))}</td><td class="mono">${esc(x.ip)}</td><td>${esc(x.method)}</td><td class="mono">${esc(x.uri)}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono">${x.count||1}x</td><td class="mono" style="font-size:11px">${esc((x.messages||[]).join('; ').slice(0,80))}</td></tr>`).join('');
 }
-async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/';}
+async function logout(){await post('/api/logout');location.href='/';}
 
 
 
@@ -594,13 +600,13 @@ async function loadEngines(){
 async function saveEngines(){
  const b=new URLSearchParams({crowdsec_enabled:document.getElementById('eng-crowdsec-enabled').checked,crowdsec_mode:document.getElementById('eng-crowdsec-mode').value});
  const m=document.getElementById('eng-msg');
- try{const r=await fetch('/api/security-engines',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent=(r.ok?'✅ ':'⚠️ ')+(j.note||j.detail||'saved'); loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
+ try{const r=await post('/api/security-engines',b); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent=(r.ok?'✅ ':'⚠️ ')+(j.note||j.detail||'saved'); loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
 }
 async function refreshCrowdsec(){
  const r=await fetch('/api/security-engines'); const j=await r.json(); const st=j.status&&j.status.crowdsec||{}; document.getElementById('eng-crowdsec').textContent=JSON.stringify(st,null,2); }
 async function reloadCrowdsec(){
  const m=document.getElementById('eng-msg');
- try{const r=await fetch('/api/security-engines/crowdsec/reload',{method:'POST'}); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent='✅ CrowdSec reload done'; await loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
+ try{const r=await post('/api/security-engines/crowdsec/reload'); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent='✅ CrowdSec reload done'; await loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
 }
 
 
@@ -617,17 +623,17 @@ async function loadHosts(){
     const wm=h.waf_mode||'On';
     const us=h.upstream_status||{ok:true,message:''};
     const wafBadge=wm==='Off'?'<span class="pill off">🔴 off</span>':wm==='DetectionOnly'?'<span class="pill det">🟡 detect</span>':'<span class="pill">🟢 on</span>';
-    const upstreamText=`${h.scheme}://${h.upstream}`+(us.ok?'':'<br><span style="color:#c0392b;font-size:12px">⚠️ '+us.message+'</span>');
+    const upstreamText=`${esc(h.scheme)}://${esc(h.upstream)}`+(us.ok?'':'<br><span style="color:#c0392b;font-size:12px">⚠️ '+esc(us.message)+'</span>');
     return `<tr>
-      <td class="mono">${h.domain}</td>
+      <td class="mono">${esc(h.domain)}</td>
       <td class="mono">${upstreamText}</td>
       <td>${wafBadge}</td>
       <td>${ssl?'<span class="pill">🔒 aktif</span>':'<span class="pill off">tidak</span>'}</td>
       <td>${h.websocket?'✓':'–'}</td>
       <td>
         <button class="save" style="padding:4px 10px;margin:0" onclick="editHost(${idx})">✏️</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:var(--blue);color:#fff" onclick="openSSL('${h.domain}')">🔒 SSL</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delHost('${h.domain}')">🗑️</button>
+        <button class="save" style="padding:4px 10px;margin:0;background:var(--blue);color:#fff" onclick="openSSL(${idx})">🔒 SSL</button>
+        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delHost(${idx})">🗑️</button>
       </td></tr>`;
   }).join('');
 }
@@ -654,23 +660,23 @@ async function saveHost(){
     waf_mode:document.getElementById('f-waf').value,
     custom_config:document.getElementById('f-custom').value});
   const m=document.getElementById('host-msg');
-  try{const r=await fetch('/api/proxy-hosts',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/proxy-hosts',b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
     m.className='msg ok';m.textContent='✅ Host tersimpan & WAF di-reload.';loadHosts();setTimeout(closeHostForm,900);
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
-async function delHost(domain){if(!confirm('Hapus host '+domain+'?'))return;
-  await fetch('/api/proxy-hosts/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({domain})});
+async function delHost(idx){const h=HOSTS[idx];if(!h)return;const domain=h.domain;if(!confirm('Hapus host '+domain+'?'))return;
+  await post('/api/proxy-hosts/delete',new URLSearchParams({domain}));
   loadHosts();}
-function openSSL(domain){document.getElementById('ssl-domain').textContent=domain;
+function openSSL(idx){const domain=HOSTS[idx]?HOSTS[idx].domain:'';if(!domain)return;document.getElementById('ssl-domain').textContent=domain;
   document.getElementById('ssl-panel').dataset.domain=domain;
   document.getElementById('ssl-panel').style.display='block';document.getElementById('ssl-msg').className='msg';
   document.getElementById('ssl-panel').scrollIntoView({behavior:'smooth'});}
 async function reqLE(){const domain=document.getElementById('ssl-panel').dataset.domain;const m=document.getElementById('ssl-msg');
   m.className='msg';m.style.display='block';m.textContent='⏳ Meminta sertifikat Lets Encrypt… (bisa 10-30 detik)';
   const b=new URLSearchParams({domain,le_email:document.getElementById('le-email').value});
-  try{const r=await fetch('/api/proxy-hosts/ssl-letsencrypt',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/proxy-hosts/ssl-letsencrypt',b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
     m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
@@ -678,7 +684,7 @@ async function reqLE(){const domain=document.getElementById('ssl-panel').dataset
 }
 async function uploadCert(){const domain=document.getElementById('ssl-panel').dataset.domain;const m=document.getElementById('ssl-msg');
   const b=new URLSearchParams({domain,cert_pem:document.getElementById('up-cert').value,key_pem:document.getElementById('up-key').value});
-  try{const r=await fetch('/api/proxy-hosts/ssl-upload',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/proxy-hosts/ssl-upload',b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
     m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
@@ -693,19 +699,19 @@ async function loadStreams(){
   const r=await fetch('/api/streams'); const j=await r.json(); STREAMS=j.streams||[];
   const t=document.getElementById('streams-tbl');
   if(!STREAMS.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada stream. Klik "Tambah Stream".</td></tr>';return;}
-  t.innerHTML=STREAMS.map((s,idx)=>`<tr><td class="mono">${s.name}</td><td class="mono">:${s.listen_port}</td><td>${(s.protocol||'tcp').toUpperCase()}</td><td class="mono">${s.upstream_host}:${s.upstream_port}</td><td>${s.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td><td><button class="save" style="padding:4px 10px;margin:0" onclick="editStream(${idx})">✏️</button> <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delStream('${s.name}')">🗑️</button></td></tr>`).join('');
+  t.innerHTML=STREAMS.map((s,idx)=>`<tr><td class="mono">${esc(s.name)}</td><td class="mono">:${esc(s.listen_port)}</td><td>${esc((s.protocol||'tcp').toUpperCase())}</td><td class="mono">${esc(s.upstream_host)}:${esc(s.upstream_port)}</td><td>${s.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td><td><button class="save" style="padding:4px 10px;margin:0" onclick="editStream(${idx})">✏️</button> <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delStream(${idx})">🗑️</button></td></tr>`).join('');
 }
 function openStreamForm(){editingStream=null;document.getElementById('stream-form-title').textContent='➕ Tambah Stream';['s-name','s-listen','s-uphost','s-upport'].forEach(i=>document.getElementById(i).value='');document.getElementById('s-name').disabled=false;document.getElementById('s-proto').value='tcp';document.getElementById('s-enabled').value='true';document.getElementById('stream-form').style.display='block';document.getElementById('stream-msg').className='msg';}
 function closeStreamForm(){document.getElementById('stream-form').style.display='none';}
 function editStream(idx){const s=STREAMS[idx]; if(!s)return; editingStream=s.name;document.getElementById('stream-form-title').textContent='✏️ Edit: '+s.name;document.getElementById('s-name').value=s.name;document.getElementById('s-name').disabled=true;document.getElementById('s-listen').value=s.listen_port;document.getElementById('s-proto').value=s.protocol||'tcp';document.getElementById('s-uphost').value=s.upstream_host;document.getElementById('s-upport').value=s.upstream_port;document.getElementById('s-enabled').value=String(s.enabled!==false);document.getElementById('stream-form').style.display='block';document.getElementById('stream-msg').className='msg';}
-async function saveStream(){const m=document.getElementById('stream-msg');const b=new URLSearchParams({name:document.getElementById('s-name').value,listen_port:document.getElementById('s-listen').value,protocol:document.getElementById('s-proto').value,upstream_host:document.getElementById('s-uphost').value,upstream_port:document.getElementById('s-upport').value,enabled:document.getElementById('s-enabled').value});try{const r=await fetch('/api/streams',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});const j=await r.json();if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}m.className='msg ok';m.textContent='✅ Stream tersimpan & service stream reload.';loadStreams();setTimeout(closeStreamForm,900);}catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
-async function delStream(name){if(!confirm('Hapus stream '+name+'?'))return;await fetch('/api/streams/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({name})});loadStreams();}
+async function saveStream(){const m=document.getElementById('stream-msg');const b=new URLSearchParams({name:document.getElementById('s-name').value,listen_port:document.getElementById('s-listen').value,protocol:document.getElementById('s-proto').value,upstream_host:document.getElementById('s-uphost').value,upstream_port:document.getElementById('s-upport').value,enabled:document.getElementById('s-enabled').value});try{const r=await post('/api/streams',b);const j=await r.json();if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}m.className='msg ok';m.textContent='✅ Stream tersimpan & service stream reload.';loadStreams();setTimeout(closeStreamForm,900);}catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
+async function delStream(idx){const st=STREAMS[idx];if(!st)return;const name=st.name;if(!confirm('Hapus stream '+name+'?'))return;await post('/api/streams/delete',new URLSearchParams({name}));loadStreams();}
 
 // ============ AI INTEGRATION ============
 async function loadAI(){
   const r=await fetch('/api/ai-config');const j=await r.json();
   const sel=document.getElementById('ai-provider');
-  sel.innerHTML=Object.entries(j.providers).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+  sel.innerHTML=Object.entries(j.providers).map(([k,v])=>`<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
   const c=j.config||{};const llm=c.llm||{};
   if(llm.provider)sel.value=llm.provider;
   document.getElementById('ai-model').value=llm.model||'';
@@ -725,7 +731,7 @@ function onProviderChange(){const p=document.getElementById('ai-provider').value
 async function testAI(){const m=document.getElementById('ai-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji koneksi…';
   const b=new URLSearchParams({provider:document.getElementById('ai-provider').value,api_key:document.getElementById('ai-key').value,
     model:document.getElementById('ai-model').value,endpoint:document.getElementById('ai-endpoint').value});
-  try{const r=await fetch('/api/ai-config/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/ai-config/test',b);
     const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
@@ -733,7 +739,7 @@ async function saveAI(){const m=document.getElementById('ai-msg');
   const b=new URLSearchParams({provider:document.getElementById('ai-provider').value,api_key:document.getElementById('ai-key').value,
     model:document.getElementById('ai-model').value,endpoint:document.getElementById('ai-endpoint').value,
     n8n_webhook:document.getElementById('n8n-webhook').value,enabled:document.getElementById('ai-enabled').checked});
-  try{const r=await fetch('/api/ai-config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/ai-config',b);
     const j=await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Konfigurasi AI tersimpan.';
     document.getElementById('n8n-msg').className='msg ok';document.getElementById('n8n-msg').textContent='✅ Tersimpan.';loadAI();
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
@@ -759,21 +765,21 @@ async function loadRateLimits(){
   const r=await fetch('/api/rate-limits');const j=await r.json();
   RL_RULES=j.rules||[];RL_HOSTS=j.hosts||[];
   const sel=document.getElementById('rl-host');
-  sel.innerHTML=RL_HOSTS.length?RL_HOSTS.map(h=>`<option value="${h}">${h}</option>`).join(''):'<option value="">(belum ada proxy host)</option>';
+  sel.innerHTML=RL_HOSTS.length?RL_HOSTS.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join(''):'<option value="">(belum ada proxy host)</option>';
   const t=document.getElementById('rl-tbl');
   if(!RL_RULES.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada rate-limit rule.</td></tr>';return;}
   t.innerHTML=RL_RULES.map((r,idx)=>{
-    const keyInfo=r.scope!=='ip'?` (${r.key_name})`:'';
+    const keyInfo=r.scope!=='ip'?` (${esc(r.key_name)})`:'';
     return `<tr>
-      <td class="mono">${r.host}</td>
-      <td class="mono">${r.path_prefix}</td>
-      <td>${SCOPE_LABEL[r.scope]||r.scope}${keyInfo}</td>
-      <td class="mono">${r.rate}/${r.unit==='m'?'menit':'detik'}</td>
+      <td class="mono">${esc(r.host)}</td>
+      <td class="mono">${esc(r.path_prefix)}</td>
+      <td>${esc(SCOPE_LABEL[r.scope]||r.scope)}${keyInfo}</td>
+      <td class="mono">${esc(r.rate)}/${r.unit==='m'?'menit':'detik'}</td>
       <td>${r.burst}</td>
       <td>${r.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
       <td>
         <button class="save" style="padding:4px 10px;margin:0" onclick="editRl(${idx})">✏️</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delRl('${r.id}')">🗑️</button>
+        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delRl(${idx})">🗑️</button>
       </td></tr>`;
   }).join('');
 }
@@ -810,15 +816,15 @@ async function saveRl(){
     burst:document.getElementById('rl-burst').value||0,
     nodelay:document.getElementById('rl-nodelay').checked,enabled:true});
   const m=document.getElementById('rl-msg');
-  try{const r=await fetch('/api/rate-limits',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/rate-limits',b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
     m.className='msg ok';m.style.display='block';m.textContent='✅ Rule tersimpan & WAF di-reload.';loadRateLimits();setTimeout(closeRlForm,900);
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
-async function delRl(id){if(!confirm('Hapus rate-limit rule ini?'))return;
-  const b=new URLSearchParams({rule_id:id});
-  await fetch('/api/rate-limits/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+async function delRl(idx){const r=RL_RULES[idx];if(!r)return;if(!confirm('Hapus rate-limit rule ini?'))return;
+  const b=new URLSearchParams({rule_id:r.id});
+  await post('/api/rate-limits/delete',b);
   loadRateLimits();
 }
 
@@ -840,17 +846,17 @@ function renderBotSection(section,items){
   el.innerHTML=keys.map(k=>{
     const it=items[k];
     return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--lav)">
-      <div><b>${it.label}</b><br><span class="mono" style="font-size:11px;color:var(--mut)">${it.ua.join(', ')}</span></div>
+      <div><b>${esc(it.label)}</b><br><span class="mono" style="font-size:11px;color:var(--mut)">${esc(it.ua.join(', '))}</span></div>
       <label style="margin:0;display:flex;align-items:center;gap:6px;width:auto">
-        <input type="checkbox" style="width:auto" ${it.enabled?'checked':''} onchange="toggleBot('${section}','${k}',this.checked)"> aktif
+        <input type="checkbox" style="width:auto" ${it.enabled?'checked':''} data-sec="${esc(section)}" data-key="${esc(k)}" onchange="toggleBot(this)"> aktif
       </label>
     </div>`;
   }).join('');
 }
-async function toggleBot(section,key,enabled){
+async function toggleBot(el){const section=el.dataset.sec,key=el.dataset.key,enabled=el.checked;
   const b=new URLSearchParams({section,key,enabled});
   try{
-    const r=await fetch('/api/bot-protection/toggle',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+    const r=await post('/api/bot-protection/toggle',b);
     if(!r.ok){const j=await r.json();alert('Gagal: '+(j.detail||'error'));}
     loadBotProtect();
   }catch(e){alert('Error: '+e.message);}
@@ -858,7 +864,7 @@ async function toggleBot(section,key,enabled){
 document.getElementById('bot-mode-toggle')?.addEventListener('click', async e=>{
   const opt=e.target.closest('.opt');if(!opt)return;
   const b=new URLSearchParams({challenge_mode:opt.dataset.m});
-  await fetch('/api/bot-protection/mode',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  await post('/api/bot-protection/mode',b);
   loadBotProtect();
 });
 async function addBotCustom(){
@@ -866,7 +872,7 @@ async function addBotCustom(){
     key:document.getElementById('bot-c-key').value,label:document.getElementById('bot-c-label').value,
     ua_list:document.getElementById('bot-c-ua').value});
   const m=document.getElementById('bot-c-msg');
-  try{const r=await fetch('/api/bot-protection/custom',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/bot-protection/custom',b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
     m.className='msg ok';m.style.display='block';m.textContent='✅ Kategori ditambahkan & WAF di-reload.';
@@ -876,24 +882,24 @@ async function addBotCustom(){
 }
 async function testLN(){const m=document.getElementById('ln-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji…';
   const b=new URLSearchParams({url:document.getElementById('ln-url').value,token:document.getElementById('ln-token').value});
-  try{const r=await fetch('/api/integration/librenms/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/integration/librenms/test',b);
     const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
 async function saveLN(){const m=document.getElementById('ln-msg');
   const b=new URLSearchParams({url:document.getElementById('ln-url').value,token:document.getElementById('ln-token').value});
-  try{const r=await fetch('/api/integration/librenms',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/integration/librenms',b);
     await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ LibreNMS tersimpan.';loadIntegrations();
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
 
 // ============ Telegram ============
 async function testTG(){const m=document.getElementById('tg-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji & kirim pesan tes…';
   const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value});
-  try{const r=await fetch('/api/integration/telegram/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/integration/telegram/test',b);
     const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
 async function saveTG(){const m=document.getElementById('tg-msg');
   const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value,notify_setup:document.getElementById('tg-notify').checked,notify_attacks:document.getElementById('tg-notify-attacks').checked,attack_threshold:document.getElementById('tg-threshold').value,alert_cooldown_minutes:document.getElementById('tg-cooldown').value});
-  try{const r=await fetch('/api/integration/telegram',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
+  try{const r=await post('/api/integration/telegram',b);
     await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Telegram tersimpan.';loadIntegrations();
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
 
@@ -989,6 +995,6 @@ function applyLang(){
   document.getElementById('lang-sel').value=curLang;
 }
 
-loadOverview();setInterval(loadOverview,10000);applyLang();
+loadCsrf();loadOverview();setInterval(loadOverview,10000);applyLang();
 </script>
 </body></html>
