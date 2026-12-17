@@ -97,6 +97,25 @@ body.dark .msg.err{color:#ff9d9d}
 .pill{font-size:11px;padding:2px 8px;border-radius:20px;background:var(--lav);color:var(--blue);border:1px solid #b9c4e8}
 .pill.off{background:var(--danger-bg);color:var(--red);border-color:#f0b8bc}
 .pill.det{background:var(--warn-bg);color:var(--amb);border-color:#e8c99f}
+/* Severity + data rapi (audit 2026-12-17) */
+.badge.kritis{background:#f6e8f5;color:#a4359a;border-color:#e3b8e0}
+.badge.tinggi{background:var(--danger-bg);color:#c0392b;border-color:#f0b8bc}
+.badge.sedang{background:var(--warn-bg);color:#b9761f;border-color:#e8c99f}
+.badge.rendah{background:var(--lav);color:var(--mut);border-color:var(--line)}
+body.dark .badge.kritis{color:#e8a6e4}body.dark .badge.tinggi{color:#ff9d9d}body.dark .badge.sedang{color:#ffcf8a}
+.num,td.mono,.stat .num{font-variant-numeric:tabular-nums}
+.toplist{display:flex;flex-direction:column;gap:8px}
+.toplist .row{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:10px;align-items:center;font-size:13px}
+.toplist .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toplist .bar{height:8px;background:var(--lav);border-radius:6px;overflow:hidden}
+.toplist .bar i{display:block;height:100%;background:var(--blue);border-radius:6px}
+.toplist .val{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.toplist .row.clickable{cursor:pointer}.toplist .row.clickable:hover .lbl{color:var(--blue);text-decoration:underline}
+.logstat{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;color:var(--mut);margin:10px 0}
+.logstat b{color:var(--txt)}
+details.rawlog summary{cursor:pointer;color:var(--blue);font-size:12px;font-weight:600}
+details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:11px;overflow:auto;max-height:320px;white-space:pre-wrap;word-break:break-word}
+.pager{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--mut)}
 /* Filter bar Threat Log */
 .filter-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
 .filter-bar .fld{flex:1;min-width:150px}
@@ -111,7 +130,9 @@ body.dark .msg.err{color:#ff9d9d}
 }
 @media(max-width:640px){
   .main{padding:16px}
-  .cards{grid-template-columns:1fr}
+  .cards{grid-template-columns:1fr 1fr}
+  .hide-mobile{display:none}
+  .user{display:none}
   .topbar h2{font-size:17px}
   .stat .num{font-size:24px}
   .panel{padding:16px}
@@ -161,17 +182,28 @@ body.dark .msg.err{color:#ff9d9d}
       <div class="stat b"><div class="lbl">🖥️ CPU</div><div class="num" id="s-cpu">–</div><div class="bar"><div id="b-cpu" style="width:0;background:var(--blue)"></div></div></div>
       <div class="stat a"><div class="lbl">🧠 Memori</div><div class="num" id="s-mem">–</div><div class="sub" id="s-mem-sub"></div></div>
       <div class="stat g"><div class="lbl">💾 Disk</div><div class="num" id="s-disk">–</div><div class="sub" id="s-disk-sub"></div></div>
-      <div class="stat r"><div class="lbl">🚨 Ancaman Diblokir</div><div class="num" id="s-threat">–</div><div class="sub">total di log</div></div>
+      <div class="stat r"><div class="lbl">🚨 Ancaman Diblokir</div><div class="num" id="s-threat">–</div><div class="sub" id="s-threat-sub">total di log</div></div>
     </div>
     <div class="grid2">
-      <div class="panel"><h3>📈 Serangan per Kategori</h3><div style="position:relative"><canvas id="chart-cat" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-cat-empty" style="display:none;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan tercatat</div></div></div>
+      <div class="panel"><h3>📈 Serangan per Kategori</h3><div style="position:relative"><canvas id="chart-cat" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-cat-empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan tercatat</div></div></div>
       <div class="panel"><h3>🌡️ System Health</h3>
         <table><tbody id="health-tbl"><tr><td colspan="2" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
       </div>
     </div>
+    <div class="grid2">
+      <div class="panel"><h3>📊 Tren Serangan 24 Jam Terakhir (per jam, WIB)</h3><div style="position:relative"><canvas id="chart-trend" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-trend-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan 24 jam terakhir</div></div></div>
+      <div class="panel"><h3>🎯 Top Penyerang &amp; Target</h3>
+        <p style="color:var(--mut);font-size:12px;margin:0 0 6px"><b>Top IP</b> (klik untuk filter Threat Log)</p>
+        <div class="toplist" id="top-ips"><p style="color:var(--mut);font-size:13px">Memuat…</p></div>
+        <p style="color:var(--mut);font-size:12px;margin:14px 0 6px"><b>Top URI</b></p>
+        <div class="toplist" id="top-uris"></div>
+        <p style="color:var(--mut);font-size:12px;margin:14px 0 6px"><b>Top Host</b></p>
+        <div class="toplist" id="top-hosts"></div>
+      </div>
+    </div>
     <div class="panel"><h3>🚨 Serangan Terbaru (Live Threat Feed)</h3>
-      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Status</th></tr></thead>
-      <tbody id="recent-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>URI</th><th>Kategori</th><th>Severity</th><th>Status</th></tr></thead>
+      <tbody id="recent-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
     </div>
   </div>
 
@@ -222,12 +254,36 @@ body.dark .msg.err{color:#ff9d9d}
         <div class="fld"><label>Cari (IP / URI)</label><input id="th-q" placeholder="contoh: 1.2.3.4 atau /wp-admin"/></div>
         <div class="fld"><label>Kategori</label><select id="th-cat"><option value="">Semua kategori</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
         <div class="fld"><label>IP</label><input id="th-ip" placeholder="contoh: 203.0.113.10"/></div>
-        <button class="save" onclick="loadThreats()">🔍 Terapkan</button>
+        <div class="fld"><label>Rentang waktu</label><select id="th-range"><option value="">Semua waktu</option><option value="1">1 jam terakhir</option><option value="24">24 jam terakhir</option><option value="168">7 hari terakhir</option><option value="720">30 hari terakhir</option></select></div>
+        <div class="fld" style="flex:0 0 110px;min-width:110px"><label>Per halaman</label><select id="th-pagesize"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select></div>
+        <button class="save" onclick="threatPage=0;loadThreats()">🔍 Terapkan</button>
         <button class="save secondary" onclick="resetThreatFilters()">↺ Reset</button>
+        <button class="save secondary" onclick="exportThreats('csv')">⬇ CSV</button>
+        <button class="save secondary" onclick="exportThreats('json')">⬇ JSON</button>
       </div>
       <p style="color:var(--mut);font-size:12px;margin-bottom:10px" id="threats-total"></p>
-      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Jumlah</th><th>Pesan Rule</th></tr></thead>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule</th></tr></thead>
       <tbody id="threats-tbl"></tbody></table>
+      <div class="pager">
+        <button class="save secondary" id="th-prev" onclick="threatPrev()">← Sebelumnya</button>
+        <span id="th-page-info">Halaman 1</span>
+        <button class="save secondary" id="th-next" onclick="threatNext()">Berikutnya →</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px"><h3>🗂️ Log Audit &amp; Rotasi</h3>
+      <div class="logstat" id="log-status"><span>Memuat status log…</span></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="save secondary" onclick="loadLogStatus()">🔄 Muat Ulang Status</button>
+        <button class="save" onclick="rotateLog()">♻️ Rotasi Log Sekarang</button>
+      </div>
+      <div class="msg" id="log-msg"></div>
+      <div class="filter-bar" style="margin-top:14px">
+        <div class="fld"><label>Cari di log audit mentah (IP / URI / host / pesan)</label><input id="log-q" placeholder="contoh: 203.0.113.10 atau wp-admin"/></div>
+        <button class="save" onclick="loadAuditLog()">📖 Baca Log</button>
+      </div>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Status</th><th>Detail</th></tr></thead>
+      <tbody id="audit-tbl"><tr><td colspan="8" style="color:var(--mut)">Klik “Baca Log” untuk melihat event audit terakhir (teredaksi).</td></tr></tbody></table>
     </div>
   </div>
 
@@ -472,6 +528,17 @@ body.dark .msg.err{color:#ff9d9d}
     </div>
 
     <div class="panel" style="margin-top:16px">
+      <h3>🔐 Keamanan Akun Admin</h3>
+      <p style="color:var(--mut);font-size:13px">Ganti password admin (minimal 12 karakter). Sesi login lain akan dicabut. Lupa password? Reset dari host: <code>docker exec -it ts-dashboard python3 /app/reset_admin.py</code></p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Password saat ini</label><input id="pw-current" type="password" autocomplete="current-password"/></div>
+        <div><label>Password baru</label><input id="pw-new" type="password" autocomplete="new-password"/></div>
+      </div>
+      <div style="margin-top:14px"><button class="save" onclick="changePassword()">🔑 Ganti Password</button></div>
+      <div class="msg" id="pw-msg"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
       <h3>🔗 Wazuh SIEM</h3>
       <div class="soon">🚧 Integrasi Wazuh (korelasi event SIEM) menyusul — beri tahu endpoint & kredensialnya.</div>
     </div>
@@ -479,7 +546,7 @@ body.dark .msg.err{color:#ff9d9d}
 </div>
 
 <script>
-let chartCat=null;
+let chartCat=null;let chartTrend=null;let threatPage=0;let threatTotalRows=0;
 const nav=document.getElementById('nav');
 const titles={dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'};
 nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
@@ -496,7 +563,37 @@ let CSRF='';
 function esc(v){return String(v===null||v===undefined?'':v).replace(/[&<>"'\/]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;','/':'&#x2F;'}[c]));}
 // P0.3: token CSRF terikat sesi (diambil dari /api/csrf setelah login).
 async function loadCsrf(){try{const r=await fetch('/api/csrf');if(r.ok){const j=await r.json();CSRF=j.csrf_token||'';}}catch(e){}}
-function post(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':CSRF},body:body||new URLSearchParams()});}
+async function post(url,body){
+  if(!CSRF)await loadCsrf();
+  let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':CSRF},body:body||new URLSearchParams()});
+  if(r.status===403){await loadCsrf();
+    r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':CSRF},body:body||new URLSearchParams()});}
+  return r;
+}
+function fmtNum(n){return Number(n||0).toLocaleString('id-ID');}
+function fmtBytes(n){n=Number(n||0);if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB';}
+function fmtWIB(t){
+  if(!t)return '-';
+  const d=new Date(t);
+  if(isNaN(d))return String(t).slice(0,25);
+  return d.toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' WIB';
+}
+const SEV_LABEL={kritis:'🔴 Kritis',tinggi:'🟠 Tinggi',sedang:'🟡 Sedang',rendah:'⚪ Rendah'};
+function sevBadge(sev){const k=['kritis','tinggi','sedang','rendah'].includes(sev)?sev:'rendah';
+  return `<span class="badge ${k}">${esc(SEV_LABEL[k])}</span>`;}
+function statusPill(st){const s=String(st||'-');const cls=s==='403'?'off':(s.startsWith('2')?'det':'');
+  return `<span class="pill ${cls}">${esc(s)}</span>`;}
+function renderTopList(elId,obj,clickable){
+  const el=document.getElementById(elId);if(!el)return;
+  const entries=Object.entries(obj||{});
+  if(!entries.length){el.innerHTML='<p style="color:var(--mut);font-size:13px;margin:0">Belum ada data.</p>';return;}
+  const max=Math.max(...entries.map(e=>e[1]),1);
+  el.innerHTML=entries.map(([k,v])=>`<div class="row ${clickable?'clickable':''}" ${clickable?`onclick="filterByIp('${esc(k)}')" title="Filter Threat Log untuk IP ini"`:''}><span class="lbl mono" title="${esc(k)}">${esc(k)}</span><span class="bar"><i style="width:${Math.round(v/max*100)}%"></i></span><span class="val">${fmtNum(v)}×</span></div>`).join('');
+}
+function filterByIp(ip){
+  document.querySelector('.nav a[data-p="threats"]').click();
+  document.getElementById('th-ip').value=ip;threatPage=0;loadThreats();
+}
 async function loadOverview(){
   try{
     const r=await fetch('/api/overview');if(r.status===401){location.href='/';return;}
@@ -509,7 +606,15 @@ async function loadOverview(){
     document.getElementById('s-mem-sub').textContent=h.mem_used_gb+' / '+h.mem_total_gb+' GB';
     document.getElementById('s-disk').textContent=h.disk_percent+'%';
     document.getElementById('s-disk-sub').textContent=h.disk_free_gb+' GB bebas';
-    document.getElementById('s-threat').textContent=j.threat_total;
+    document.getElementById('s-threat').textContent=fmtNum(j.threat_total);
+    const sub=document.getElementById('s-threat-sub');
+    if(sub&&j.threat_24h!==undefined){
+      const delta=j.threat_24h-(j.threat_prev_24h||0);
+      sub.textContent=fmtNum(j.threat_24h)+' serangan 24 jam terakhir ('+(delta>=0?'+':'')+fmtNum(delta)+' vs kemarin) · '+fmtNum(j.unique_ips_24h||0)+' IP unik';
+    }
+    renderTopList('top-ips',j.top_ips,true);
+    renderTopList('top-uris',j.top_uris,false);
+    renderTopList('top-hosts',j.top_hosts,false);
     // health table
     const ht=document.getElementById('health-tbl');
     ht.innerHTML=`
@@ -521,21 +626,43 @@ async function loadOverview(){
       <tr><td>⏱️ Boot</td><td class="mono">${esc(h.boot)}</td></tr>`;
     // recent
     const rt=document.getElementById('recent-tbl');
-    if(!j.recent.length){rt.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';}
-    else{rt.innerHTML=j.recent.map(t=>`<tr><td class="mono">${esc((t.time||'').slice(0,25))}</td><td class="mono">${esc(t.ip)}</td><td>${esc(t.method)}</td><td class="mono">${esc(t.uri)}</td><td>${t.categories.map(badge).join(' ')}</td><td class="mono">${esc(t.status)}</td></tr>`).join('');}
-    // chart
-    const cats=j.threat_by_cat||{};const labels=Object.keys(cats),data=Object.values(cats);
+    if(!j.recent.length){rt.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';}
+    else{rt.innerHTML=j.recent.map(t=>`<tr><td class="mono" title="${esc(t.time||'')}">${esc(fmtWIB(t.time))}</td><td class="mono">${esc(t.ip)}</td><td class="hide-mobile">${esc(t.method)}</td><td class="mono" title="${esc((t.host?t.host+' ':'')+(t.uri||''))}">${esc(t.host?t.host+' ':'')}${esc((t.uri||'').slice(0,60))} ${t.count>1?'<span class="pill">×'+fmtNum(t.count)+'</span>':''}</td><td>${t.categories.map(badge).join(' ')}</td><td>${sevBadge(t.severity)}</td><td>${statusPill(t.status)}</td></tr>`).join('');}
+    // chart kategori: bar horizontal terurut, label ramah, warna severity
+    const CAT_LABEL={sqli:'SQL Injection',xss:'XSS',rce:'RCE',lfi:'LFI/Traversal',anomaly:'Anomaly'};
+    const CAT_COLOR={rce:'#a4359a',sqli:'#c0392b',xss:'#c77f2e',lfi:'#4058B0',anomaly:'#8a93b2'};
+    const catEntries=Object.entries(j.threat_by_cat||{}).sort((a,b)=>b[1]-a[1]);
+    const labels=catEntries.map(e=>CAT_LABEL[e[0]]||e[0]);
+    const data=catEntries.map(e=>e[1]);
     const canvas=document.getElementById('chart-cat');
     const empty=document.getElementById('chart-cat-empty');
     if(empty) empty.style.display = labels.length ? 'none' : 'flex';
     if(chartCat){try{chartCat.destroy();}catch(_e){} chartCat=null;}
     if(typeof Chart === 'undefined'){
-      if(empty) empty.textContent='Chart library gagal dimuat';
+      if(empty){empty.style.display='flex';empty.textContent='Chart library gagal dimuat';}
     } else if(labels.length){
-      chartCat=new Chart(canvas,{type:'doughnut',
+      chartCat=new Chart(canvas,{type:'bar',
         data:{labels:labels,datasets:[{data:data,
-          backgroundColor:['#4058B0','#6f83d6','#1A2138','#8ea1e8','#c77f2e','#57b877','#b9c4e8']}]},
-        options:{plugins:{legend:{position:'bottom',labels:{color:getComputedStyle(document.body).getPropertyValue('--mut')||'#6b7394'}}}}});
+          backgroundColor:catEntries.map(e=>CAT_COLOR[e[0]]||'#6f83d6'),borderRadius:6}]},
+        options:{indexAxis:'y',responsive:true,
+          plugins:{legend:{display:false},
+            tooltip:{callbacks:{label:(c)=>' '+fmtNum(c.parsed.x)+' serangan'}}},
+          scales:{x:{ticks:{precision:0}},y:{grid:{display:false}}}}});
+    }
+    // tren 24 jam
+    const trend=j.trend_24h||[];
+    const tCanvas=document.getElementById('chart-trend');
+    const tEmpty=document.getElementById('chart-trend-empty');
+    const trendTotal=trend.reduce((a,b)=>a+(b.count||0),0);
+    if(tEmpty)tEmpty.style.display=trendTotal?'none':'flex';
+    if(chartTrend){try{chartTrend.destroy();}catch(_e){} chartTrend=null;}
+    if(typeof Chart!=='undefined'&&trendTotal&&tCanvas){
+      chartTrend=new Chart(tCanvas,{type:'bar',
+        data:{labels:trend.map(b=>b.hour_wib),datasets:[{data:trend.map(b=>b.count),
+          backgroundColor:'#4058B0',borderRadius:4}]},
+        options:{responsive:true,plugins:{legend:{display:false},
+          tooltip:{callbacks:{label:(c)=>' '+fmtNum(c.parsed.y)+' serangan'}}},
+          scales:{y:{ticks:{precision:0},beginAtZero:true},x:{grid:{display:false},ticks:{maxTicksLimit:8}}}}});
     }
   }catch(e){console.error(e);}
 }
@@ -569,21 +696,108 @@ async function saveCustom(){
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
 function resetThreatFilters(){
-  document.getElementById('th-q').value='';document.getElementById('th-cat').value='';document.getElementById('th-ip').value='';
-  loadThreats();
+  document.getElementById('th-q').value='';document.getElementById('th-cat').value='';
+  document.getElementById('th-ip').value='';document.getElementById('th-range').value='';
+  threatPage=0;loadThreats();
 }
-async function loadThreats(){
+function threatParams(){
   const params=new URLSearchParams();
   const q=document.getElementById('th-q').value.trim();
   const cat=document.getElementById('th-cat').value;
   const ip=document.getElementById('th-ip').value.trim();
+  const range=document.getElementById('th-range').value;
   if(q)params.set('q',q); if(cat)params.set('category',cat); if(ip)params.set('ip',ip);
-  const qs=params.toString();
-  const r=await fetch('/api/threats'+(qs?'?'+qs:''));const j=await r.json();const t=document.getElementById('threats-tbl');
+  if(range)params.set('since',new Date(Date.now()-Number(range)*3600*1000).toISOString());
+  return params;
+}
+function exportThreats(fmt){
+  const params=threatParams();params.set('format',fmt);
+  window.location.href='/api/threats/export?'+params.toString();
+}
+function threatPrev(){if(threatPage>0){threatPage--;loadThreats();}}
+function threatNext(){
+  const size=Number(document.getElementById('th-pagesize').value||50);
+  if((threatPage+1)*size<threatTotalRows){threatPage++;loadThreats();}
+}
+async function loadThreats(){
+  loadLogStatus();
+  const t=document.getElementById('threats-tbl');
   const totalEl=document.getElementById('threats-total');
-  if(totalEl)totalEl.textContent=(j.total!==undefined?j.total:j.threats.length)+' serangan tercatat (persisten di SQLite).';
-  if(!j.threats.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';return;}
-  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${esc((x.time||'').slice(0,25))}</td><td class="mono">${esc(x.ip)}</td><td>${esc(x.method)}</td><td class="mono">${esc(x.uri)}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono">${x.count||1}x</td><td class="mono" style="font-size:11px">${esc((x.messages||[]).join('; ').slice(0,80))}</td></tr>`).join('');
+  const size=Number(document.getElementById('th-pagesize').value||50);
+  const params=threatParams();
+  params.set('limit',size);params.set('offset',threatPage*size);
+  t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">Memuat…</td></tr>';
+  try{
+    const r=await fetch('/api/threats?'+params.toString());
+    if(r.status===401){location.href='/';return;}
+    const j=await r.json();
+    threatTotalRows=j.total_rows!==undefined?j.total_rows:(j.total||0);
+    if(totalEl)totalEl.textContent=fmtNum(j.total_events||0)+' serangan ('+fmtNum(threatTotalRows)+' pola unik) tercatat persisten di SQLite.';
+    const pages=Math.max(1,Math.ceil(threatTotalRows/size));
+    document.getElementById('th-page-info').textContent='Halaman '+(threatPage+1)+' dari '+pages;
+    document.getElementById('th-prev').disabled=threatPage<=0;
+    document.getElementById('th-next').disabled=(threatPage+1)*size>=threatTotalRows;
+    if(!j.threats.length){
+      const filtered=params.has('q')||params.has('category')||params.has('ip')||params.has('since');
+      t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">'+(filtered?'Tidak ada hasil untuk filter ini. <a href="#" onclick="resetThreatFilters();return false">Reset filter</a>':'Belum ada serangan tercatat. 🎉')+'</td></tr>';
+      return;
+    }
+    t.innerHTML=j.threats.map(x=>`<tr><td class="mono" title="${esc(x.time||'')}">${esc(fmtWIB(x.time))}</td><td class="mono">${esc(x.ip)}</td><td class="hide-mobile">${esc(x.method)}</td><td class="mono" title="${esc((x.host?x.host+' ':'')+(x.uri||''))}">${esc(x.host?x.host+' ':'')}${esc((x.uri||'').slice(0,70))}</td><td>${x.categories.map(badge).join(' ')}</td><td>${sevBadge(x.severity)}</td><td class="mono"><span class="pill">×${fmtNum(x.count||1)}</span></td><td class="mono hide-mobile" style="font-size:11px" title="${esc((x.messages||[]).join('; '))}">${esc((x.messages||[]).join('; ').slice(0,90))}${x.rule_ids&&x.rule_ids.length?'<br><span style="color:var(--mut)">rule '+esc(x.rule_ids.join(', '))+'</span>':''}</td></tr>`).join('');
+  }catch(e){
+    t.innerHTML='<tr><td colspan="8" style="color:var(--red)">Gagal memuat Threat Log: '+esc(e.message)+' <a href="#" onclick="loadThreats();return false">Coba lagi</a></td></tr>';
+  }
+}
+async function loadLogStatus(){
+  const el=document.getElementById('log-status');if(!el)return;
+  try{
+    const r=await fetch('/api/logs/status');if(!r.ok)return;
+    const j=await r.json();
+    const arch=(j.archives||[]).length;
+    el.innerHTML=
+      '<span>📄 Audit log: <b>'+fmtBytes(j.audit_size)+'</b> (rotasi otomatis &gt; '+esc(j.audit_max_mb)+' MB)</span>'+
+      '<span>🗄️ Arsip: <b>'+arch+'</b> berkas .gz (simpan '+esc(j.archive_keep)+')</span>'+
+      '<span>♻️ Rotasi terakhir: <b>'+esc(j.last_rotation?fmtWIB(j.last_rotation):'belum pernah')+'</b></span>'+
+      '<span>💾 threats.db: <b>'+fmtBytes(j.db_size)+'</b> · '+fmtNum(j.threat_events)+' event · retensi '+esc(j.retention_days)+' hari</span>'+
+      '<span>⚙️ Worker: <b>'+esc(j.worker&&j.worker.last_run?fmtWIB(j.worker.last_run):'belum jalan')+'</b>'+(j.worker&&j.worker.last_error?' · <b style="color:var(--red)">'+esc(j.worker.last_error)+'</b>':'')+'</span>';
+  }catch(e){}
+}
+async function rotateLog(){
+  const m=document.getElementById('log-msg');
+  try{
+    const r=await post('/api/logs/rotate');
+    const j=await r.json();
+    if(r.ok){m.className='msg ok';m.textContent='✅ Log ter-rotate: '+(j.rotation.archive||'')+' ('+fmtBytes(j.rotation.size_before||0)+' sebelum rotasi).';}
+    else{m.className='msg err';m.textContent='⚠️ Rotasi gagal: '+(j.detail||r.status);}
+  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
+  loadLogStatus();loadThreats();
+}
+async function loadAuditLog(){
+  const t=document.getElementById('audit-tbl');
+  const q=document.getElementById('log-q').value.trim();
+  t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">Memuat log audit…</td></tr>';
+  try{
+    const r=await fetch('/api/logs/audit?limit=100'+(q?'&q='+encodeURIComponent(q):''));
+    const j=await r.json();
+    if(!j.events||!j.events.length){
+      t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">Tidak ada event audit yang cocok.</td></tr>';return;
+    }
+    t.innerHTML=j.events.map(ev=>`<tr><td class="mono" title="${esc(ev.time||'')}">${esc(ev.time_wib||fmtWIB(ev.time))}</td><td class="mono">${esc(ev.ip)}</td><td>${esc(ev.method)}</td><td class="mono" title="${esc((ev.host?ev.host+' ':'')+(ev.uri||''))}">${esc(ev.host?ev.host+' ':'')}${esc((ev.uri||'').slice(0,70))}</td><td>${(ev.categories||[]).map(badge).join(' ')}</td><td>${sevBadge(ev.severity)}</td><td>${statusPill(ev.status)}</td><td><details class="rawlog"><summary>JSON</summary><pre>${esc(JSON.stringify(ev.raw||{},null,2))}</pre></details></td></tr>`).join('');
+  }catch(e){
+    t.innerHTML='<tr><td colspan="8" style="color:var(--red)">Gagal membaca log: '+esc(e.message)+'</td></tr>';
+  }
+}
+async function changePassword(){
+  const m=document.getElementById('pw-msg');
+  const b=new URLSearchParams({
+    current_password:document.getElementById('pw-current').value,
+    new_password:document.getElementById('pw-new').value});
+  try{
+    const r=await post('/api/account/password',b);
+    const j=await r.json();
+    if(r.ok){m.className='msg ok';m.textContent='✅ Password berhasil diganti. Sesi lain sudah dicabut.';
+      document.getElementById('pw-current').value='';document.getElementById('pw-new').value='';}
+    else{m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal mengganti password.');}
+  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
 async function logout(){await post('/api/logout');location.href='/';}
 
@@ -995,6 +1209,11 @@ function applyLang(){
   document.getElementById('lang-sel').value=curLang;
 }
 
-loadCsrf();loadOverview();setInterval(loadOverview,10000);applyLang();
+['th-q','th-ip','log-q'].forEach(id=>{const el=document.getElementById(id);
+  if(el)el.addEventListener('keydown',e=>{if(e.key==='Enter'){
+    if(id==='log-q')loadAuditLog();else{threatPage=0;loadThreats();}}});});
+loadCsrf();loadOverview();
+setInterval(()=>{if(document.visibilityState==='visible')loadOverview();},10000);
+applyLang();
 </script>
 </body></html>

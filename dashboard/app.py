@@ -4,6 +4,7 @@ Menyediakan: setup wizard (first-run), login/session, system health, threat feed
 (dari ModSecurity audit log), dan kontrol WAF (engine mode, anomaly threshold, custom rules).
 """
 import os, json, secrets, hashlib, time, subprocess, re, uuid
+import csv, io, ipaddress, socket, threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from collections import deque, Counter
@@ -26,6 +27,85 @@ AUDIT_LOG  = os.environ.get("TS_AUDIT_LOG", "/waf/logs/modsec_audit.log")
 MANAGED    = os.environ.get("TS_MANAGED_RULE", "/waf/rules/aaa-turboshield-managed.conf")
 CUSTOM     = os.environ.get("TS_CUSTOM_RULE", "/waf/rules/turboshield-custom.conf")
 WAF_CT     = os.environ.get("TS_WAF_CONTAINER", "ts-waf")
+ADMIN_AUDIT = DATA_DIR / "admin_audit.log"
+LOGIN_FILE  = DATA_DIR / "login_attempts.json"
+WIB = timezone(timedelta(hours=7))
+
+def _client_ip(request: Request) -> str:
+    # Dashboard hanya di-bind Tailscale/LAN; X-Forwarded-For hanya dipercaya
+    # bila operator eksplisit mengaktifkannya (di belakang reverse proxy tepercaya).
+    if os.environ.get("TS_TRUST_XFF") == "1":
+        xff = request.headers.get("x-forwarded-for") or ""
+        if xff:
+            return xff.split(",")[0].strip()
+    return request.client.host if request.client else ""
+
+def _cookie_secure(request: Request) -> bool:
+    if os.environ.get("TS_COOKIE_SECURE") == "1":
+        return True
+    if (request.headers.get("x-forwarded-proto") or "").lower() == "https":
+        return True
+    return request.url.scheme == "https"
+
+def audit_admin(action: str, ip: str = "", detail: str = "", email: str = ""):
+    """Audit trail tindakan admin (append-only JSON lines, chmod 600).
+    Tidak pernah menggagalkan request utama."""
+    try:
+        rec = {"ts": datetime.now(timezone.utc).isoformat(),
+               "ts_wib": datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S WIB"),
+               "action": action, "ip": ip, "email": email,
+               "detail": str(detail)[:500]}
+        with open(ADMIN_AUDIT, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        os.chmod(ADMIN_AUDIT, 0o600)
+    except Exception:
+        pass
+
+# --- Login backoff eksponensial (P0.4): 5 gagal -> jeda 30 dtk, x2, maks 15 mnt.
+# State persisten di data/login_attempts.json agar selamat dari restart.
+def _load_login_state():
+    try:
+        return json.loads(LOGIN_FILE.read_text()) if LOGIN_FILE.exists() else {}
+    except Exception:
+        return {}
+
+def _save_login_state(state):
+    try:
+        LOGIN_FILE.write_text(json.dumps(state)); os.chmod(LOGIN_FILE, 0o600)
+    except Exception:
+        pass
+
+def _login_blocked(ip: str, email: str) -> int:
+    """Sisa detik backoff untuk IP+email ini (0 = boleh coba)."""
+    rec = _load_login_state().get(f"{ip}|{email.strip().lower()}")
+    if not rec:
+        return 0
+    wait = int(rec.get("blocked_until", 0) - time.time())
+    return wait if wait > 0 else 0
+
+def _login_failed(ip: str, email: str):
+    state = _load_login_state()
+    key = f"{ip}|{email.strip().lower()}"
+    rec = state.get(key, {"fails": 0, "blocked_until": 0})
+    rec["fails"] = int(rec.get("fails", 0)) + 1
+    if rec["fails"] >= 5:
+        delay = min(30 * (2 ** (rec["fails"] - 5)), 900)
+        rec["blocked_until"] = time.time() + delay
+    rec["last"] = time.time()
+    state[key] = rec
+    # bersihkan entri basi > 1 hari agar file tidak tumbuh tanpa batas
+    state = {k: v for k, v in state.items() if time.time() - v.get("last", 0) < 86400}
+    _save_login_state(state)
+
+def _login_succeeded(ip: str, email: str):
+    state = _load_login_state()
+    state.pop(f"{ip}|{email.strip().lower()}", None)
+    _save_login_state(state)
+
+def _sess_key(tok: str) -> str:
+    """Token sesi disimpan ter-hash di sessions.json (bukan mentah)."""
+    return hashlib.sha256((tok or "").encode()).hexdigest()
+
 
 app = FastAPI(title="TurboShield Gateway", docs_url=None, redoc_url=None)
 
@@ -52,7 +132,7 @@ def _csrf_ok(request: Request) -> bool:
     path = request.url.path
     if path in ("/api/login", "/api/setup"):
         return secrets.compare_digest(token, request.cookies.get("ts_csrf") or "")
-    rec = load_sessions().get(request.cookies.get("ts_session") or "")
+    rec = load_sessions().get(_sess_key(request.cookies.get("ts_session") or ""))
     if not rec or time.time() - rec.get("ts", 0) > 86400:
         return True  # belum login -> require_auth yang akan 401
     return bool(rec.get("csrf")) and secrets.compare_digest(token, rec["csrf"])
@@ -71,7 +151,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         resp.headers["Referrer-Policy"] = "no-referrer"
         if "ts_csrf" not in request.cookies:
             resp.set_cookie("ts_csrf", secrets.token_urlsafe(24),
-                            samesite="lax", max_age=86400, path="/")
+                            samesite="lax", max_age=86400, path="/",
+                            secure=_cookie_secure(request))
         return resp
 
 app.add_middleware(SecurityHeadersMiddleware)
@@ -102,15 +183,16 @@ def save_sessions(s):
 
 def new_session(email):
     s = load_sessions(); tok = secrets.token_urlsafe(32)
-    s[tok] = {"email": email, "ts": time.time(), "csrf": secrets.token_urlsafe(32)}
+    s[_sess_key(tok)] = {"email": email, "ts": time.time(),
+                         "csrf": secrets.token_urlsafe(32)}
     save_sessions(s); return tok
 
 def valid_session(tok):
     if not tok: return None
-    s = load_sessions(); rec = s.get(tok)
+    s = load_sessions(); rec = s.get(_sess_key(tok))
     if not rec: return None
     if time.time() - rec["ts"] > 86400:  # 24 jam
-        s.pop(tok, None); save_sessions(s); return None
+        s.pop(_sess_key(tok), None); save_sessions(s); return None
     return rec["email"]
 
 def require_auth(request: Request):
@@ -122,6 +204,15 @@ def require_auth(request: Request):
 def waf_reload():
     try:
         r = subprocess.run(["docker", "exec", WAF_CT, "nginx", "-s", "reload"],
+                           capture_output=True, text=True, timeout=20)
+        return r.returncode == 0, (r.stderr or r.stdout).strip()
+    except Exception as e:
+        return False, str(e)
+
+def waf_test_config():
+    """nginx -t di container WAF sebelum reload (P0.5)."""
+    try:
+        r = subprocess.run(["docker", "exec", WAF_CT, "nginx", "-t"],
                            capture_output=True, text=True, timeout=20)
         return r.returncode == 0, (r.stderr or r.stdout).strip()
     except Exception as e:
@@ -201,6 +292,8 @@ def parse_threats(limit=200):
     return _parse_threats_legacy(limit)
 
 
+_ALERT_SENT = deque()  # timestamp alert terkirim (batas global anti banjir)
+
 def maybe_alert_threats():
     """Kirim alert Telegram untuk IP/kategori yang melewati ambang.
 
@@ -238,6 +331,14 @@ def maybe_alert_threats():
                 if not TS.should_alert(ip, cat, threshold=threshold,
                                        cooldown_minutes=cooldown):
                     continue
+                # batas global: maks 20 alert / 10 menit, selebihnya ditahan
+                now_ts = time.time()
+                while _ALERT_SENT and now_ts - _ALERT_SENT[0] > 600:
+                    _ALERT_SENT.popleft()
+                if len(_ALERT_SENT) >= 20:
+                    audit_admin("telegram_alert_capped", "",
+                                f"cap global tercapai, alert {ip}/{cat} ditahan")
+                    return
                 count = int(event.get("count") or 1)
                 wib = datetime.now(timezone.utc).astimezone(
                     timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB")
@@ -245,11 +346,13 @@ def maybe_alert_threats():
                     "🛡️ TurboShield Alert\n"
                     f"IP: {ip}\n"
                     f"Serangan: {count}x ({cat})\n"
-                    f"URI terakhir: {event.get('uri') or '-'}\n"
+                    # redaksi: query string bisa memuat token/password — buang
+                    f"URI terakhir: {(event.get('uri') or '-').split('?')[0]}\n"
                     f"Waktu: {wib}"
                 )
                 ok, _msg = _px.send_telegram(tg["token"], tg["chat_id"], text)
                 if ok:
+                    _ALERT_SENT.append(time.time())
                     TS.record_alert(ip, cat)
     except Exception:
         pass
@@ -287,6 +390,41 @@ def waf_status():
     except Exception as e:
         return {"state": "error", "health": str(e)}
 
+# ---------------- Worker latar (P0.6 versi in-process) ----------------
+# Satu thread daemon: sync audit log -> alert Telegram -> rotasi log ->
+# retensi. Alert tidak lagi bergantung dashboard dibuka. Matikan dengan
+# TS_BACKGROUND_WORKER=0. uvicorn jalan 1 worker (start.sh) sehingga
+# hanya ada satu penulis latar; SQLite WAL menangani pembaca UI.
+WORKER_STATE = {"started": None, "last_run": None, "last_error": None,
+                "last_sync": None, "last_rotation": None}
+
+def _worker_loop():
+    WORKER_STATE["started"] = datetime.now(timezone.utc).isoformat()
+    last_prune = 0.0
+    while True:
+        try:
+            if TS is not None:
+                WORKER_STATE["last_sync"] = TS.sync_from_audit_log(AUDIT_LOG)
+                maybe_alert_threats()
+                rot = TS.rotate_audit_log(AUDIT_LOG)
+                if rot.get("rotated"):
+                    WORKER_STATE["last_rotation"] = rot
+                    audit_admin("audit_log_rotated", "", str(rot))
+                if time.time() - last_prune > 86400:
+                    pruned = TS.prune_old()
+                    last_prune = time.time()
+                    if any(pruned.values()):
+                        audit_admin("threat_retention_prune", "", str(pruned))
+            WORKER_STATE["last_run"] = datetime.now(timezone.utc).isoformat()
+            WORKER_STATE["last_error"] = None
+        except Exception as e:  # worker tidak boleh mati diam-diam
+            WORKER_STATE["last_error"] = f"{type(e).__name__}: {e}"
+        time.sleep(60)
+
+if TS is not None and os.environ.get("TS_BACKGROUND_WORKER", "1") != "0":
+    threading.Thread(target=_worker_loop, daemon=True,
+                     name="ts-background-worker").start()
+
 # ================= ROUTES: AUTH =================
 from fastapi.staticfiles import StaticFiles
 
@@ -294,6 +432,7 @@ from fastapi.staticfiles import StaticFiles
 def root(request: Request):
     host = (request.headers.get("host") or "").split(":")[0].lower()
     if host == "tv.teelee.my.id":
+        _tv_guard(request)
         return HTMLResponse(Path("/app/static/tv.html").read_text())
     if load_admin() is None:
         return HTMLResponse(Path("/app/static/setup.html").read_text())
@@ -313,6 +452,7 @@ def api_setup(email: str = Form(...), confirm: str = Form(default="")):
         raise HTTPException(400, "Email tidak valid.")
     pw = secrets.token_urlsafe(12)  # password kuat auto-generate
     save_admin(email, pw)
+    audit_admin("setup_admin", "", f"email={email}", email)
     # kirim ke Telegram bila sudah dikonfigurasi
     tg_sent = False
     try:
@@ -328,30 +468,64 @@ def api_setup(email: str = Form(...), confirm: str = Form(default="")):
             "note": "Simpan password ini — hanya ditampilkan sekali."}
 
 @app.post("/api/login")
-def api_login(response: Response, email: str = Form(...), password: str = Form(...)):
+def api_login(request: Request, email: str = Form(...), password: str = Form(...)):
     a = load_admin()
     if not a: raise HTTPException(400, "Belum setup.")
+    ip = _client_ip(request)
+    wait = _login_blocked(ip, email)
+    if wait > 0:
+        audit_admin("login_blocked_backoff", ip, f"sisa {wait} dtk", email)
+        raise HTTPException(429, f"Terlalu banyak percobaan gagal. "
+                                 f"Coba lagi dalam {wait} detik.")
     if email.strip().lower() != a["email"].lower() or _hash(password, a["salt"]) != a["hash"]:
+        _login_failed(ip, email)
+        audit_admin("login_failed", ip, "", email)
         raise HTTPException(401, "Email atau password salah.")
+    _login_succeeded(ip, email)
     tok = new_session(a["email"])
-    csrf = load_sessions().get(tok, {}).get("csrf", "")
+    csrf = load_sessions().get(_sess_key(tok), {}).get("csrf", "")
+    audit_admin("login_success", ip, "", a["email"])
     r = JSONResponse({"status": "ok", "csrf_token": csrf})
-    r.set_cookie("ts_session", tok, httponly=True, samesite="lax", max_age=86400)
+    r.set_cookie("ts_session", tok, httponly=True, samesite="lax",
+                 max_age=86400, secure=_cookie_secure(request))
     return r
+
+@app.post("/api/account/password")
+def api_change_password(request: Request, email: str = Depends(require_auth),
+                        current_password: str = Form(...),
+                        new_password: str = Form(...)):
+    """Ganti password admin (P0.4). Sesi lain dicabut; sesi ini dipertahankan."""
+    a = load_admin()
+    if not a or _hash(current_password, a["salt"]) != a["hash"]:
+        audit_admin("password_change_failed", _client_ip(request), "", email)
+        raise HTTPException(401, "Password saat ini salah.")
+    if len(new_password) < 12:
+        raise HTTPException(400, "Password baru minimal 12 karakter.")
+    if new_password == current_password:
+        raise HTTPException(400, "Password baru tidak boleh sama dengan yang lama.")
+    save_admin(a["email"], new_password)
+    keep = _sess_key(request.cookies.get("ts_session") or "")
+    sessions = load_sessions()
+    save_sessions({k: v for k, v in sessions.items() if k == keep})
+    audit_admin("password_changed", _client_ip(request),
+                "sesi lain dicabut", email)
+    return {"status": "ok"}
 
 @app.post("/api/logout")
 def api_logout(request: Request):
     tok = request.cookies.get("ts_session")
-    s = load_sessions(); s.pop(tok, None); save_sessions(s)
+    s = load_sessions(); s.pop(_sess_key(tok or ""), None); save_sessions(s)
+    audit_admin("logout", _client_ip(request))
     r = JSONResponse({"status": "ok"}); r.delete_cookie("ts_session"); return r
 
 @app.get("/api/csrf")
 def api_csrf(request: Request, email: str = Depends(require_auth)):
     """Token CSRF terikat sesi — diambil frontend setelah login (P0.3)."""
     tok = request.cookies.get("ts_session")
-    s = load_sessions(); rec = s.get(tok) or {}
+    s = load_sessions(); rec = s.get(_sess_key(tok or "")) or {}
     if not rec.get("csrf"):
-        rec["csrf"] = secrets.token_urlsafe(32); s[tok] = rec; save_sessions(s)
+        rec["csrf"] = secrets.token_urlsafe(32)
+        s[_sess_key(tok or "")] = rec; save_sessions(s)
     return {"csrf_token": rec["csrf"]}
 
 # ================= ROUTES: DATA (protected) =================
@@ -365,8 +539,18 @@ def api_overview(email: str = Depends(require_auth)):
                 "health": system_health(),
                 "waf": waf_status(),
                 "threat_total": st["total"],
+                "threat_distinct": st.get("distinct", 0),
                 "threat_by_cat": st["by_category"],
+                "threat_by_severity": st.get("by_severity", {}),
+                "threat_24h": st.get("last_24h", 0),
+                "threat_prev_24h": st.get("prev_24h", 0),
+                "unique_ips_24h": st.get("unique_ips_24h", 0),
+                "trend_24h": st.get("trend_24h", []),
                 "top_ips": st["top_ips"],
+                "top_uris": st.get("top_uris", {}),
+                "top_hosts": st.get("top_hosts", {}),
+                "log_status": TS.log_status(AUDIT_LOG),
+                "worker": WORKER_STATE,
                 "recent": threats[:20],
                 "admin_email": email,
             }
@@ -399,7 +583,8 @@ def api_overview(email: str = Depends(require_auth)):
 @app.get("/api/threats")
 def api_threats(email: str = Depends(require_auth),
                 category: str = "", ip: str = "", q: str = "",
-                since: str = "", limit: int = 200, offset: int = 0):
+                since: str = "", until: str = "",
+                limit: int = 200, offset: int = 0):
     limit = max(1, min(int(limit or 200), 500))
     offset = max(0, int(offset or 0))
     if TS is not None:
@@ -408,19 +593,22 @@ def api_threats(email: str = Depends(require_auth),
             threats = TS.query_threats(limit=limit, offset=offset,
                                        category=category or None,
                                        ip=ip or None, q=q or None,
-                                       since=since or None)
-            if category or ip or q or since:
-                total = len(TS.query_threats(limit=500, offset=0,
-                                             category=category or None,
-                                             ip=ip or None, q=q or None,
-                                             since=since or None))
-            else:
-                total = TS.stats()["total"]
+                                       since=since or None,
+                                       until=until or None)
+            counts = TS.count_threats(category=category or None,
+                                      ip=ip or None, q=q or None,
+                                      since=since or None,
+                                      until=until or None)
             try:
                 maybe_alert_threats()
             except Exception:
                 pass
-            return {"threats": threats, "total": total}
+            # total = jumlah baris pola unik (basis pagination yang benar);
+            # total_events = jumlah seluruh kemunculan serangan.
+            return {"threats": threats, "total": counts["rows"],
+                    "total_rows": counts["rows"],
+                    "total_events": counts["events"],
+                    "limit": limit, "offset": offset}
         except Exception:
             pass
     threats = parse_threats(200)
@@ -428,7 +616,99 @@ def api_threats(email: str = Depends(require_auth),
         maybe_alert_threats()
     except Exception:
         pass
-    return {"threats": threats, "total": len(threats)}
+    return {"threats": threats, "total": len(threats),
+            "total_rows": len(threats), "total_events": len(threats),
+            "limit": limit, "offset": offset}
+
+def _csv_safe(value):
+    """Anti CSV formula injection: awalan = + - @ \t \r dinetralkan."""
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+@app.get("/api/threats/export")
+def api_threats_export(email: str = Depends(require_auth),
+                       format: str = "csv", category: str = "", ip: str = "",
+                       q: str = "", since: str = "", until: str = ""):
+    """Ekspor threat log sesuai filter (P1.3). Maks 5000 baris pola."""
+    if TS is None:
+        raise HTTPException(503, "threat_store tidak tersedia")
+    TS.sync_from_audit_log(AUDIT_LOG)
+    rows = []
+    offset = 0
+    while len(rows) < 5000:
+        batch = TS.query_threats(limit=500, offset=offset,
+                                 category=category or None, ip=ip or None,
+                                 q=q or None, since=since or None,
+                                 until=until or None)
+        if not batch:
+            break
+        rows.extend(batch)
+        offset += len(batch)
+        if len(batch) < 500:
+            break
+    rows = rows[:5000]
+    stamp = datetime.now(WIB).strftime("%Y%m%d-%H%M")
+    if format == "json":
+        body = json.dumps({"exported_at_wib": stamp, "count": len(rows),
+                           "threats": rows}, ensure_ascii=False, indent=2)
+        return Response(body, media_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="turboshield-threats-{stamp}.json"'})
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["waktu_wib", "ip", "method", "host", "uri", "status",
+                     "kategori", "severity", "jumlah", "rule_ids", "pesan"])
+    for r in rows:
+        writer.writerow([_csv_safe(r.get("time_wib")), _csv_safe(r.get("ip")),
+                         _csv_safe(r.get("method")), _csv_safe(r.get("host")),
+                         _csv_safe(r.get("uri")), _csv_safe(r.get("status")),
+                         _csv_safe(",".join(r.get("categories") or [])),
+                         _csv_safe(r.get("severity")), r.get("count") or 1,
+                         _csv_safe(",".join(r.get("rule_ids") or [])),
+                         _csv_safe("; ".join(r.get("messages") or []))])
+    return Response(buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="turboshield-threats-{stamp}.csv"'})
+
+@app.get("/api/logs/status")
+def api_logs_status(email: str = Depends(require_auth)):
+    if TS is None:
+        raise HTTPException(503, "threat_store tidak tersedia")
+    status = TS.log_status(AUDIT_LOG)
+    status["worker"] = WORKER_STATE
+    return status
+
+@app.get("/api/logs/audit")
+def api_logs_audit(email: str = Depends(require_auth),
+                   limit: int = 100, q: str = ""):
+    """Viewer log audit: event terakhir, manusiawi, teredaksi."""
+    if TS is None:
+        raise HTTPException(503, "threat_store tidak tersedia")
+    return {"events": TS.read_audit_events(AUDIT_LOG, limit=limit, q=q or None)}
+
+@app.post("/api/logs/rotate")
+def api_logs_rotate(request: Request, email: str = Depends(require_auth)):
+    """Rotasi audit log sekarang (copytruncate + gzip + prune arsip)."""
+    if TS is None:
+        raise HTTPException(503, "threat_store tidak tersedia")
+    result = TS.rotate_audit_log(AUDIT_LOG, force=True)
+    audit_admin("audit_log_rotate_manual", _client_ip(request),
+                str(result), email)
+    return {"status": "ok", "rotation": result,
+            "log_status": TS.log_status(AUDIT_LOG)}
+
+@app.get("/api/admin-audit")
+def api_admin_audit(email: str = Depends(require_auth), limit: int = 100):
+    """Audit trail tindakan admin, terbaru dulu (P1.1)."""
+    limit = max(1, min(int(limit or 100), 500))
+    entries = []
+    if ADMIN_AUDIT.exists():
+        for line in ADMIN_AUDIT.read_text(errors="replace").splitlines()[-limit:]:
+            try:
+                entries.append(json.loads(line))
+            except Exception:
+                continue
+    return {"entries": entries[::-1]}
 
 @app.get("/api/waf")
 def api_waf_get(email: str = Depends(require_auth)):
@@ -436,14 +716,27 @@ def api_waf_get(email: str = Depends(require_auth)):
     return {"engine_mode": mode, "anomaly_threshold": thr, "waf": waf_status()}
 
 @app.post("/api/waf")
-def api_waf_set(email: str = Depends(require_auth),
+def api_waf_set(request: Request, email: str = Depends(require_auth),
                 engine_mode: str = Form(...), anomaly_threshold: int = Form(...)):
     if engine_mode not in ("On", "DetectionOnly", "Off"):
         raise HTTPException(400, "engine_mode tidak valid.")
     if not (1 <= anomaly_threshold <= 100):
         raise HTTPException(400, "threshold 1-100.")
+    old_content = Path(MANAGED).read_text() if Path(MANAGED).exists() else None
     write_managed(engine_mode, anomaly_threshold)
+    tok, tmsg = waf_test_config()
+    if not tok:
+        if old_content is not None:
+            Path(MANAGED).write_text(old_content)
+            try: os.chmod(MANAGED, 0o644)
+            except Exception: pass
+        audit_admin("waf_mode_rejected", _client_ip(request),
+                    f"nginx -t gagal: {tmsg[-200:]}", email)
+        raise HTTPException(400, f"Config nginx invalid, dibatalkan:\n{tmsg[-400:]}")
     ok, msg = waf_reload()
+    audit_admin("waf_mode_changed", _client_ip(request),
+                f"mode={engine_mode} threshold={anomaly_threshold} reload_ok={ok}",
+                email)
     return {"status": "ok" if ok else "reload_failed", "reload_msg": msg,
             "engine_mode": engine_mode, "anomaly_threshold": anomaly_threshold}
 
@@ -453,16 +746,37 @@ def api_custom_get(email: str = Depends(require_auth)):
     except Exception as e: return {"content": "", "error": str(e)}
 
 @app.post("/api/custom-rules")
-def api_custom_set(email: str = Depends(require_auth), content: str = Form(...)):
+def api_custom_set(request: Request, email: str = Depends(require_auth),
+                   content: str = Form(...)):
+    old_content = Path(CUSTOM).read_text() if Path(CUSTOM).exists() else None
     Path(CUSTOM).write_text(content)
     try: os.chmod(CUSTOM, 0o644)
     except Exception: pass
+    tok, tmsg = waf_test_config()
+    if not tok:
+        if old_content is not None:
+            Path(CUSTOM).write_text(old_content)
+            try: os.chmod(CUSTOM, 0o644)
+            except Exception: pass
+        audit_admin("custom_rules_rejected", _client_ip(request),
+                    f"nginx -t gagal: {tmsg[-200:]}", email)
+        raise HTTPException(400, f"Config nginx/ModSecurity invalid, dibatalkan:\n{tmsg[-400:]}")
     ok, msg = waf_reload()
+    audit_admin("custom_rules_changed", _client_ip(request),
+                f"bytes={len(content)} reload_ok={ok}", email)
     return {"status": "ok" if ok else "reload_failed", "reload_msg": msg}
 
 @app.get("/api/health")
-def api_health():  # publik utk healthcheck
-    return {"status": "healthy", "service": "turboshield-dashboard"}
+def api_health():  # publik utk healthcheck — tanpa data sensitif
+    out = {"status": "healthy", "service": "turboshield-dashboard",
+           "worker_last_run": WORKER_STATE.get("last_run"),
+           "worker_error": WORKER_STATE.get("last_error")}
+    try:
+        audit_path = Path(AUDIT_LOG)
+        out["audit_log_bytes"] = audit_path.stat().st_size if audit_path.exists() else 0
+    except Exception:
+        out["audit_log_bytes"] = None
+    return out
 
 # ================= ROUTES: PROXY MANAGER =================
 import proxy_ai as PX
@@ -513,6 +827,7 @@ def api_hosts_save(email: str = Depends(require_auth),
         raise HTTPException(400, f"Config nginx invalid, dibatalkan:\n{msg[-400:]}")
     PX.save_hosts(hosts)
     rok, rmsg = PX.waf_reload()
+    audit_admin("proxy_host_saved", "", f"domain={domain} waf_mode={waf_mode}", email)
     return {"status": "ok" if rok else "reload_failed", "reload_msg": rmsg, "host": rec}
 
 @app.post("/api/proxy-hosts/delete")
@@ -526,6 +841,7 @@ def api_hosts_delete(email: str = Depends(require_auth), domain: str = Form(...)
     RL.save_rules(rl_rules)
     RL.regenerate_zones_file()
     ok, msg = PX.waf_reload()
+    audit_admin("proxy_host_deleted", "", f"domain={domain}", email)
     return {"status": "ok", "reload_msg": msg}
 
 # ================= ROUTES: RATE LIMITING =================
@@ -764,6 +1080,8 @@ def api_tg_save(email: str = Depends(require_auth),
                        "attack_threshold": threshold_val,
                        "alert_cooldown_minutes": cooldown_val}
     PX.save_ai(cfg)
+    audit_admin("telegram_config_saved", "",
+                f"notify_attacks={notify_attacks_val} threshold={threshold_val}", email)
     return {"status": "ok", "config": PX._masked(cfg)}
 
 @app.post("/api/integration/telegram/test")
@@ -885,15 +1203,72 @@ TV_CHANNELS = [
 def _tv_chan(cid): return next((c for c in TV_CHANNELS if c["id"] == cid), None)
 def _b64u(x): return base64.urlsafe_b64encode(x.encode()).decode().rstrip('=')
 def _unb64u(x): return base64.urlsafe_b64decode((x+'='*(-len(x)%4)).encode()).decode()
+
+def _tv_mode() -> str:
+    """Sakelar TV portal (P0.5): TS_TV_MODE=off|public|token.
+    Default public demi kompatibilitas deployment yang sudah jalan;
+    set off/token untuk menutup permukaan publik ini."""
+    mode = (os.environ.get("TS_TV_MODE", "public") or "public").lower()
+    return mode if mode in ("off", "public", "token") else "public"
+
+def _tv_guard(request: Request):
+    mode = _tv_mode()
+    if mode == "off":
+        raise HTTPException(404, "TV portal nonaktif")
+    if mode == "token":
+        expected = os.environ.get("TS_TV_TOKEN", "")
+        given = (request.headers.get("x-tv-token")
+                 or request.query_params.get("token") or "")
+        if not expected or not secrets.compare_digest(given, expected):
+            raise HTTPException(401, "token TV tidak valid")
+
+def _validate_public_url(url: str) -> str:
+    """Anti-SSRF untuk proxy TV: hanya http/https ke IP publik global.
+    Hostname di-resolve dan SEMUA alamat hasil harus global — loopback,
+    privat, link-local (termasuk metadata cloud), dan reserved ditolak.
+    Kredensial di URL ditolak."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("skema tidak diizinkan")
+    if parsed.username or parsed.password:
+        raise ValueError("kredensial di URL tidak diizinkan")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("host kosong")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+    except Exception as e:
+        raise ValueError(f"DNS gagal: {e}")
+    if not infos:
+        raise ValueError("DNS kosong")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ValueError(f"alamat non-publik ditolak: {ip}")
+    return url
+
+class _TvRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_url(newurl)  # redirect ke alamat privat = tolak
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
 def _tv_fetch(url):
-    req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 TurboShield-TV/1.0","Accept":"*/*"})
-    return urllib.request.urlopen(req,timeout=20)
+    _validate_public_url(url)
+    opener = urllib.request.build_opener(_TvRedirectHandler())
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 TurboShield-TV/1.0",
+                      "Accept": "*/*"})
+    return opener.open(req, timeout=20)
 
 @app.get("/api/tv/channels")
-def api_tv_channels(): return {"channels":TV_CHANNELS}
+def api_tv_channels(request: Request):
+    _tv_guard(request)
+    return {"channels":TV_CHANNELS}
 
 @app.get("/api/tv/playlist/{cid}")
-def api_tv_playlist(cid: str):
+def api_tv_playlist(cid: str, request: Request):
+    _tv_guard(request)
     c=_tv_chan(cid)
     if not c: raise HTTPException(404,"channel not found")
     try: txt=_tv_fetch(c["url"]).read().decode('utf-8','replace')
@@ -924,12 +1299,12 @@ def _tv_rewrite_playlist(cid: str, base_url: str, txt: str) -> str:
     return '\n'.join(out)+'\n'
 
 @app.get("/api/tv/proxy/{cid}")
-def api_tv_proxy(cid: str, u: str):
+def api_tv_proxy(cid: str, u: str, request: Request):
+    _tv_guard(request)
     if not _tv_chan(cid): raise HTTPException(404,"channel not found")
     try:
         url=_unb64u(u)
-        if not url.startswith(('http://','https://')): raise ValueError('bad url')
-        r=_tv_fetch(url)
+        r=_tv_fetch(url)  # _validate_public_url di dalam: anti-SSRF
         ctype=r.headers.get('Content-Type') or 'application/octet-stream'
         if '.m3u8' in urllib.parse.urlparse(url).path or 'mpegurl' in ctype.lower():
             txt=r.read().decode('utf-8','replace')
@@ -938,7 +1313,9 @@ def api_tv_proxy(cid: str, u: str):
     return StreamingResponse(r,media_type=ctype)
 
 @app.get("/tv", response_class=HTMLResponse)
-def tv_page_public(): return HTMLResponse(Path('/app/static/tv.html').read_text())
+def tv_page_public(request: Request):
+    _tv_guard(request)
+    return HTMLResponse(Path('/app/static/tv.html').read_text())
 
 
 

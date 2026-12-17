@@ -10,6 +10,11 @@ services:
     image: python:3.12-alpine
     container_name: ts-testapp
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     working_dir: /app
     environment:
       TZ: "Asia/Jakarta"
@@ -22,9 +27,17 @@ services:
 
   # -------- WAF: nginx + ModSecurity v3 + OWASP CRS --------
   waf:
-    image: owasp/modsecurity-crs:nginx-alpine
+    # Pin build terverifikasi nginx 1.30.7 (fix CVE-2026-123007 dkk.),
+    # digest sha256:f7b4ec036553aa65e65fe792394099f597d6130465e63ff58d84f087617f5412.
+    # JANGAN kembali ke tag floating nginx-alpine tanpa verifikasi versi.
+    image: owasp/modsecurity-crs:4.30.0-nginx-alpine-202611190211
     container_name: ts-waf
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on: [testapp]
     networks: [tsnet]
     ports:
@@ -65,9 +78,14 @@ services:
 
   # -------- TCP/UDP Streams (NPM-like stream proxy, no WAF layer) --------
   stream:
-    image: owasp/modsecurity-crs:nginx-alpine
+    image: owasp/modsecurity-crs:4.30.0-nginx-alpine-202611190211
     container_name: ts-stream
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     network_mode: host
     healthcheck:
       disable: true
@@ -83,6 +101,11 @@ services:
     image: crowdsecurity/crowdsec:latest
     container_name: ts-crowdsec
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     profiles: ["crowdsec"]
     networks: [tsnet]
     ports:
@@ -101,6 +124,11 @@ services:
     image: python:3.12-slim
     container_name: ts-dashboard
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks: [tsnet]
     ports:
       - "${TS_BIND_IP:-127.0.0.1}:8181:8181"  # P0.3: jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
@@ -114,8 +142,19 @@ services:
       TS_CUSTOM_RULE: "/waf/rules/turboshield-custom.conf"
       TS_DATA_DIR: "/app/data"
       TS_LE_LIVE: "/waf/letsencrypt/live"
+      TS_BACKGROUND_WORKER: "1"        # sync+alert+rotasi+retensi latar (P0.6)
+      TS_AUDIT_LOG_MAX_MB: "50"        # rotasi audit log bila melewati ukuran ini
+      TS_AUDIT_LOG_KEEP: "14"          # arsip .gz yang disimpan
+      TS_THREAT_RETENTION_DAYS: "90"   # retensi threats.db
+      TS_TV_MODE: "public"             # off|public|token — sakelar TV portal (P0.5)
     volumes:
       - ./dashboard:/app
       - ./waf:/waf                              # baca audit log + tulis managed rules + proxy hosts + certs
       - /var/run/docker.sock:/var/run/docker.sock   # reload WAF via docker
     command: ["sh", "/app/start.sh"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8181/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s

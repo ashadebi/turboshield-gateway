@@ -33,7 +33,7 @@ Dulu: Threat Log cuma baca ulang `modsec_audit.log` di memori (max 200 event) da
 
 - **Persisten:** setiap pola serangan unik (IP + method + URI + kategori + pesan pertama) disimpan sekali di SQLite `dashboard/data/threats.db`, kemunculan ulang menaikkan kolom `count` — aman dari logrotate karena dedup pakai fingerprint, bukan offset file.
 - **Filter di UI:** halaman Threat Log bisa filter kategori, IP, dan kata kunci (IP/URI), plus kolom Jumlah (`count`).
-- **Alert Telegram:** di Integrasi → Telegram, aktifkan "Kirim alert serangan ke Telegram", atur ambang (default 5 serangan/IP dalam 10 menit) dan cooldown (default 15 menit). RCE / SQLi di-alert lebih cepat (≥2x). Alert dikirim saat dashboard dibuka (`/api/overview` / `/api/threats`) — bukan background daemon.
+- **Alert Telegram:** di Integrasi → Telegram, aktifkan "Kirim alert serangan ke Telegram", atur ambang (default 5 serangan/IP dalam 10 menit) dan cooldown (default 15 menit). RCE / SQLi di-alert lebih cepat (≥2x). Alert dikirim worker latar tiap 60 detik (tidak perlu dashboard dibuka; matikan dengan `TS_BACKGROUND_WORKER=0`).
 - **Config:** token + chat ID Telegram disimpan seperti sebelumnya di `dashboard/data/ai_config.json` (field `telegram`), ditambah `notify_attacks`, `attack_threshold`, `alert_cooldown_minutes`.
 
 Detail lengkap: [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md).
@@ -54,6 +54,24 @@ Detail lengkap: [`docs/THREAT-LOG-TELEGRAM.md`](docs/THREAT-LOG-TELEGRAM.md).
   Tailscale/LAN host (vsaas `10.1.1.62`, host 84 `10.1.1.230`).
 
 Detail lengkap: [`docs/SECURITY-P0.3.md`](docs/SECURITY-P0.3.md).
+
+## 📋 Audit 17 Des 2026 — Log, Data & Keamanan Lanjutan
+
+- **Anti double-count:** event unik dicatat di `threat_events`; sync
+  berulang no-op. **Zona waktu** dinormalisasi WIB→UTC saat ingest.
+- **Rotasi log yang benar-benar jalan:** worker latar merotasi
+  `modsec_audit.log` (copytruncate + gzip, default >50 MB, simpan 14
+  arsip) + retensi `threats.db` 90 hari + rotasi `docker logs`.
+  Template logrotate host di `scripts/logrotate-turboshield`.
+- **Log terbaca:** viewer audit teredaksi + status rotasi di Threat
+  Log; ekspor CSV/JSON; filter waktu; pagination; severity badge;
+  tren 24 jam; Top IP/URI/Host di Overview.
+- **Keamanan:** login backoff, ganti/reset password (CLI
+  `dashboard/reset_admin.py`), token sesi ter-hash, audit trail admin,
+  `nginx -t` + rollback, TV anti-SSRF + sakelar `TS_TV_MODE`, image
+  WAF ter-pin nginx 1.30.7, redaksi URI + cap global alert Telegram.
+
+Detail lengkap: [`docs/LOG-ROTASI-DAN-VIEWER.md`](docs/LOG-ROTASI-DAN-VIEWER.md).
 
 ## 🚀 Instalasi Cepat
 
