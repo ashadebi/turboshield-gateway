@@ -137,6 +137,27 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   .stat .num{font-size:24px}
   .panel{padding:16px}
 }
+
+/* Panel Bantuan sisi kanan */
+.help-panel{position:fixed;top:0;right:0;width:320px;height:100vh;background:var(--card);border-left:1px solid var(--line);z-index:35;display:flex;flex-direction:column;transition:transform .25s ease;box-shadow:var(--shadow-lg)}
+body.help-hidden .help-panel{transform:translateX(100%)}
+body.help-open .main{margin-right:320px}
+.main{transition:margin-left .25s ease,margin-right .25s ease}
+.help-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.help-head b{font-size:14px}
+.help-close{background:var(--lav);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 10px;cursor:pointer;font-weight:700}
+.help-body{overflow-y:auto;padding:16px 18px;font-size:13px;line-height:1.55}
+.help-intro{color:var(--mut);margin-bottom:14px}
+.help-item{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);margin-bottom:10px;background:var(--input-bg)}
+.help-item b{display:block;margin-bottom:4px;font-size:13px}
+.help-item p{color:var(--mut)}
+.help-item.hl{border-color:var(--blue);box-shadow:0 0 0 3px rgba(64,88,176,.15)}
+.help-item.hl p{color:var(--txt)}
+.help-tip{background:var(--lav);border:1px dashed var(--blue);border-radius:var(--radius-sm);padding:12px;color:var(--txt)}
+@media(max-width:1000px){
+  .help-panel{width:min(88vw,340px)}
+  body.help-open .main{margin-right:0}
+}
 </style></head>
 <body>
 <div class="sidebar-backdrop" onclick="toggleSidebar()"></div>
@@ -168,6 +189,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <h2 id="ptitle">Dashboard</h2>
     </div>
     <div style="display:flex;align-items:center;gap:10px">
+      <button id="help-btn" onclick="toggleHelp()" style="background:var(--lav);color:var(--blue);border:1px solid var(--line);border-radius:7px;padding:7px 12px;font-size:13px;cursor:pointer;font-weight:600">❓ Panduan</button>
       <select id="lang-sel" onchange="setLang(this.value)" style="width:auto;padding:6px 10px;font-size:13px">
         <option value="id">🇮🇩 Indonesia</option>
         <option value="en">🇬🇧 English</option>
@@ -725,6 +747,10 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   </div>
 </div>
 
+<aside class="help-panel" id="help-panel" aria-label="Panduan">
+  <div class="help-head"><b id="help-title">❓ Panduan</b><button class="help-close" onclick="toggleHelp()" aria-label="Tutup panduan">✕</button></div>
+  <div class="help-body" id="help-body"></div>
+</aside>
 <script>
 let chartCat=null;let chartTrend=null;let threatPage=0;let threatTotalRows=0;
 const nav=document.getElementById('nav');
@@ -733,6 +759,7 @@ nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
   document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active');
   const p=a.dataset.p;document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
   document.getElementById('p-'+p).classList.add('active');document.getElementById('ptitle').textContent=titles[p];
+  renderHelp(p);
   if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();if(p==='aliases')loadAliases();if(p==='analytics')loadAnalytics();
 });
 function tr(id,en){return (typeof curLang!=='undefined'&&curLang==='en')?en:id;}
@@ -2260,6 +2287,163 @@ function applyLang(){
     if(id==='log-q')loadAuditLog();else{threatPage=0;loadThreats();}}});});
 loadCsrf();loadOverview();
 setInterval(()=>{if(document.visibilityState==='visible')loadOverview();},10000);
+/* ===== Panel Bantuan sisi kanan (panduan per menu, dwibahasa, bisa disembunyikan) ===== */
+const HELP={
+dash:{t:['Dashboard — cara membaca','Dashboard — how to read it'],
+i:['Ringkasan kondisi server dan serangan. Tidak ada form di sini; semua angka otomatis.','Server and attack summary. No form here; everything is automatic.'],
+items:[
+['Kartu CPU/Memori/Disk','CPU/Memory/Disk cards','Kondisi host dashboard. Disk hampir penuh = log dan database terancam; cek panel Log Audit di Log Ancaman untuk rotasi.','Dashboard host condition. A nearly full disk endangers logs and the database; check the Audit Log panel in Threat Log for rotation.'],
+['Ancaman Diblokir','Blocked Threats','Total pola serangan unik yang tercatat persisten. Klik angka/kategori untuk melihat detailnya di Log Ancaman.','Total unique attack patterns stored persistently. Click a category to see details in Threat Log.'],
+['Tren 24 jam','24-hour trend','Batang per jam (WIB). Lonjakan tiba-tiba biasanya scan atau serangan terkoordinasi; bandingkan dengan delta vs kemarin.','Hourly bars (WIB). A sudden spike usually means scanning or a coordinated attack; compare with the vs-yesterday delta.'],
+['Penyerang & Target Teratas','Top Attackers & Targets','Klik IP untuk langsung memfilter Log Ancaman pada IP itu.','Click an IP to filter Threat Log by that IP.']],
+tip:['Dashboard refresh otomatis tiap 10 detik saat tab terlihat.','The dashboard auto-refreshes every 10 seconds while the tab is visible.']},
+analytics:{t:['Analitik Trafik — cara membaca','Traffic Analytics — how to read it'],
+i:['Trafik sah dari access log nginx: siapa memakai bandwidth, host mana paling sibuk.','Legitimate traffic from the nginx access log: who uses bandwidth, which host is busiest.'],
+items:[
+['Rentang','Range','Pilih jendela waktu (menit/jam/hari). Rollup menit disimpan 7 hari, jam 90 hari, hari 400 hari.','Pick the time window. Minute rollups are kept 7 days, hourly 90 days, daily 400 days.'],
+['Proxy Host','Proxy Host','Kosongkan untuk semua host, atau pilih satu host untuk fokus. Lalu klik Terapkan.','Leave empty for all hosts, or pick one host to focus. Then click Apply.'],
+['RPS / Bytes / Status','RPS / Bytes / Status','RPS = request per detik rata-rata. Bytes besar dari satu IP bisa berarti download berat atau scraping. Status 5xx naik = backend bermasalah, bukan WAF.','RPS = average requests per second. Large bytes from one IP may mean heavy downloads or scraping. Rising 5xx means backend trouble, not the WAF.'],
+['Top Talker & Top URI','Top Talkers & Top URIs','Diurutkan by bytes. URI ditampilkan tanpa query string agar token tidak bocor.','Sorted by bytes. URIs are shown without query strings so tokens do not leak.'],
+['Ingest Log Sekarang','Ingest Log Now','Memaksa pembacaan access log saat ini juga; normalnya worker membaca berkala dan idempoten (tidak dobel hitung).','Forces an access-log read now; normally the worker reads periodically and idempotently (no double counting).']],
+tip:['Grafik kosong biasanya karena belum ada trafik lewat WAF atau access log baru terbentuk — tunggu beberapa menit lalu Ingest.','An empty chart usually means no traffic through the WAF yet or a fresh access log — wait a few minutes, then Ingest.']},
+aliases:{t:['Aliases & ACL — cara mengisi','Aliases & ACL — how to fill in'],
+i:['Alias = grup IP/CIDR bernama. ACL = aturan allow/block memakai alias pada host/path tertentu.','An alias is a named IP/CIDR group. An ACL is an allow/block rule using an alias on a host/path.'],
+items:[
+['Nama alias','Alias name','Huruf kecil, angka, _ atau -. Contoh: kantor, spamhaus, pelanggan-vip. Nama tidak bisa diganti sembarangan karena dirujuk ACL.','Lowercase letters, digits, _ or -. E.g. kantor, spamhaus, pelanggan-vip. Avoid renaming later; ACLs reference the name.','alias-name'],
+['Tipe & Preset feed','Type & Feed preset','Manual = isi sendiri. Feed = daftar publik yang di-refresh otomatis (Spamhaus DROP = IP kriminal, Bogon = IP tidak valid). Refresh tiap jam: 24 cukup untuk feed publik.','Manual = your own entries. Feed = a public list auto-refreshed (Spamhaus DROP = criminal IPs, Bogon = invalid IPs). Refresh every 24 hours is enough for public feeds.','alias-type,alias-preset,alias-refresh'],
+['Entri manual','Manual entries','Satu per baris: IP (1.2.3.4), CIDR (10.0.0.0/8), !IP = exclusion (dikecualikan), @alias = nesting (memasukkan alias lain, siklus ditolak).','One per line: IP (1.2.3.4), CIDR (10.0.0.0/8), !IP = exclusion, @alias = nesting (includes another alias; cycles are rejected).','alias-entries'],
+['ACL: Host & Path','ACL: Host & Path','Path / = seluruh host. Path /admin = hanya area itu. Contoh aman: block alias spamhaus di /, allow alias kantor di /admin.','Path / = whole host. Path /admin = only that area. Safe example: block the spamhaus alias on /, allow the kantor alias on /admin.','acl-host,acl-path'],
+['Mode allow/block','Allow/block mode','Block = IP di alias ditolak 403. Allow = hanya IP di alias yang boleh masuk, sisanya 403 — hati-hati, salah isi bisa mengunci diri sendiri.','Block = IPs in the alias get 403. Allow = only IPs in the alias may enter, everyone else gets 403 — careful, a mistake can lock you out.','acl-mode,acl-alias'],
+['Cek IP','Check IP','Masukkan IP untuk melihat masuk alias apa dan kena ACL apa, sebelum menerapkan perubahan.','Enter an IP to see which aliases contain it and which ACLs hit it, before applying changes.']],
+tip:['Simpan ACL me-reload WAF dengan nginx -t; config rusak otomatis rollback. Quick-block dari Log Ancaman membuat ACL block satu IP.','Saving an ACL reloads the WAF with nginx -t; a broken config rolls back automatically. Quick-block from Threat Log creates a single-IP block ACL.']},
+waf:{t:['WAF & Keamanan — cara mengisi','WAF & Security — how to fill in'],
+i:['Mode engine ModSecurity/CRS, aturan khusus, dan pengecualian rule per host.','ModSecurity/CRS engine mode, custom rules, and per-host rule exclusions.'],
+items:[
+['Mode Engine','Engine Mode','On = blokir serangan. DetectionOnly = hanya catat, tidak blokir (untuk belajar false-positive). Off = WAF mati, jangan di produksi.','On = block attacks. DetectionOnly = log only, no blocking (to learn false positives). Off = WAF disabled; never in production.'],
+['Anomaly Threshold','Anomaly Threshold','Makin kecil makin ketat. Default CRS 5. Turunkan hanya bila serangan lolos; naikkan bila pengguna sah sering kena blokir.','Lower is stricter. CRS default is 5. Lower it only if attacks slip through; raise it if legitimate users are often blocked.'],
+['Aturan Khusus','Custom Rules','Rule ModSecurity mentah. Satu rule salah sintaks membuat simpan ditolak dan config lama dipertahankan (rollback). Uji dulu di DetectionOnly.','Raw ModSecurity rules. One syntax error rejects the save and keeps the old config (rollback). Test in DetectionOnly first.'],
+['CRS Exclusion per Host/Path','CRS Exclusion per Host/Path','Isi Proxy Host, Path (/ = seluruh host), Rule-ID CRS pisah koma (contoh 942100,941160), catatan alasan. Hanya rule itu yang dikecualikan di host/path tersebut.','Fill Proxy Host, Path (/ = whole host), comma-separated CRS Rule-IDs (e.g. 942100,941160), and a reason note. Only those rules are excluded on that host/path.','excl-host,excl-path,excl-rules'],
+['DetectionOnly per Host','DetectionOnly per Host','Mode WAF host: On/DetectionOnly/Off hanya untuk host itu. Pakai saat onboarding pelanggan baru: amati log 1-2 hari, buat exclusion, lalu kembalikan On.','Per-host WAF mode: On/DetectionOnly/Off for that host only. Use when onboarding a new customer: watch logs 1-2 days, add exclusions, then back to On.']],
+tip:['Klik rule-id di Log Ancaman untuk mengisi form exclusion otomatis dengan host/path/rule yang kena.','Click a rule-id in Threat Log to auto-fill the exclusion form with the hit host/path/rule.']},
+engines:{t:['Mesin Keamanan — cara mengisi','Security Engines — how to fill in'],
+i:['Engine tambahan di luar ModSecurity/CRS, terutama CrowdSec.','Extra engines beyond ModSecurity/CRS, mainly CrowdSec.'],
+items:[
+['Aktifkan CrowdSec','Enable CrowdSec','Centang untuk menjalankan container CrowdSec yang sudah ada. Belum diaktifkan = tidak ada ban berbasis reputasi komunitas.','Check to start the existing CrowdSec container. Disabled means no community-reputation bans.','eng-crowdsec-enabled'],
+['Mode','Mode','Detect = hanya deteksi/catatan. Block = bouncer benar-benar memblokir IP yang diban CrowdSec. Mulai dari Detect, pantau, baru Block.','Detect = detection/logging only. Block = the bouncer actually blocks CrowdSec-banned IPs. Start with Detect, monitor, then Block.','eng-crowdsec-mode'],
+['Status & Muat Ulang','Status & Reload','Status menampilkan keadaan engine. Muat Ulang CrowdSec/Bouncer dipakai sesudah mengubah config CrowdSec di host.','Status shows engine state. Reload CrowdSec/Bouncer after changing CrowdSec config on the host.']],
+tip:['WAF utama tetap ModSecurity + OWASP CRS; CrowdSec adalah lapisan reputasi IP tambahan, bukan pengganti.','The main WAF remains ModSecurity + OWASP CRS; CrowdSec is an extra IP-reputation layer, not a replacement.']},
+threats:{t:['Log Ancaman — cara memakai','Threat Log — how to use it'],
+i:['Semua serangan tercatat persisten di SQLite, lengkap dengan live view dan log audit mentah.','All attacks stored persistently in SQLite, with live view and raw audit log.'],
+items:[
+['Filter','Filters','Kategori, IP, Host, rentang waktu, dan cari bebas (IP/URI). Klik Terapkan; Reset mengembalikan semua waktu. Enter di kolom cari juga menerapkan.','Category, IP, Host, time range, and free search (IP/URI). Click Apply; Reset returns to all time. Enter in the search box also applies.','th-q,th-ip'],
+['Severity','Severity','Kritis (RCE) > Tinggi (SQLi) > Sedang (XSS/LFI) > Rendah. Urutkan perhatian dari kritis dulu.','Critical (RCE) > High (SQLi) > Medium (XSS/LFI) > Low. Triage from critical first.'],
+['Live View (SSE)','Live View (SSE)','Mulai Live menampilkan serangan realtime; bisa pause/resume dan difilter. Maks 100 baris tampil agar browser ringan.','Start Live shows attacks in real time; pause/resume and filter as needed. Max 100 rows shown to keep the browser light.'],
+['Klik rule-id / Quick-block','Click rule-id / Quick-block','Klik rule-id membuka form CRS exclusion terisi otomatis. Quick-block membuat ACL blokir untuk IP penyerang.','Clicking a rule-id opens the CRS exclusion form pre-filled. Quick-block creates a block ACL for the attacker IP.'],
+['Ekspor CSV/JSON','Export CSV/JSON','Mengunduh sesuai filter aktif (maks 5000 baris). Aman dari CSV formula injection.','Downloads matching the active filter (max 5000 rows). Safe from CSV formula injection.'],
+['Log Audit & Rotasi','Audit Log & Rotation','Status ukuran log, arsip, retensi, heartbeat worker. Baca Log menampilkan event mentah teredaksi (token/password disamarkan). Rotasi manual bila log membengkak.','Log size, archives, retention, worker heartbeat. Read Log shows redacted raw events (tokens/passwords masked). Rotate manually if the log bloats.','log-q']],
+tip:['Count ×N adalah jumlah kejadian pola yang sama; total event dan total baris pola ditampilkan terpisah agar tidak rancu.','The ×N count is occurrences of the same pattern; total events and total pattern rows are shown separately to avoid confusion.']},
+ratelimit:{t:['Pembatasan Rate — cara mengisi Add Rule','Rate Limiting — how to fill in Add Rule'],
+i:['Batasi laju request pada path tertentu. Tanpa rule = unlimited. Contoh utama: /login 5 req/menit per-IP untuk menahan brute-force.','Limit request rate on a path. No rule means unlimited. Main example: /login 5 req/min per-IP to stop brute force.'],
+items:[
+['Proxy Host','Proxy Host','Host yang dikenai rule. Rule hanya berlaku di host ini, bukan semua host.','The host this rule applies to. It does not affect other hosts.','rl-host'],
+['Path Prefix','Path Prefix','Awalan path yang dibatasi. /login = halaman login saja, /api = semua endpoint API, / = seluruh host (hati-hati, bisa mengenai aset statis).','Path prefix to limit. /login = login page only, /api = all API endpoints, / = whole host (careful, static assets included).','rl-path'],
+['Scope','Scope','Siapa yang dihitung: Per-IP (umum), Per-Header, Per-Cookie, Per-API-Key. Untuk login pakai Per-IP; untuk API berbayar pakai Per-API-Key agar satu pelanggan tidak mengganggu yang lain.','Who is counted: Per-IP (common), Per-Header, Per-Cookie, Per-API-Key. Use Per-IP for login; Per-API-Key for paid APIs so one customer does not affect others.','rl-scope'],
+['Nama Header/Cookie & Sumber API Key','Header/Cookie name & API key source','Muncul bila scope bukan IP. Isi nama persis, contoh X-API-Key atau session_id. Sumber API Key: Header atau Query param, sesuai cara klien mengirimnya.','Shown when scope is not IP. Enter the exact name, e.g. X-API-Key or session_id. API key source: Header or Query param, matching how clients send it.','rl-keyname,rl-keysrc'],
+['Rate + Per','Rate + Per','Jumlah request yang diizinkan per satuan waktu. Contoh: Rate 5, Per menit = 5 req/menit. API: Rate 100, Per detik. Terlalu kecil membuat pengguna sah kena 429/503.','Allowed requests per time unit. E.g. Rate 5, Per minute = 5 req/min. API: Rate 100, Per second. Too small makes legitimate users hit 429/503.','rl-rate,rl-unit'],
+['Burst','Burst','Toleransi ledakan sesaat di atas rate. 0 = otomatis 2x rate. Burst besar membuat limit terasa longgar di awal.','Tolerance for short bursts above the rate. 0 = automatic 2x rate. A large burst makes the limit feel loose at first.','rl-burst'],
+['Nodelay','Nodelay','Dicentang: request berlebih langsung ditolak. Tidak dicentang: request diantrekan/dilambatkan sampai burst habis. Untuk login, centang.','Checked: excess requests are rejected immediately. Unchecked: requests are queued/delayed until burst is exhausted. For login, check it.','rl-nodelay'],
+['Contoh pengisian benar','Correct example','Login: Host app.contoh.id, Path /login, Scope Per-IP, Rate 5, Per menit, Burst 0, Nodelay centang. API: Path /api, Scope Per-API-Key, Nama X-API-Key, Rate 100, Per detik. Homepage: jangan buat rule.','Login: Host app.example.id, Path /login, Scope Per-IP, Rate 5, Per minute, Burst 0, Nodelay checked. API: Path /api, Scope Per-API-Key, Name X-API-Key, Rate 100, Per second. Homepage: do not create a rule.']],
+tip:['Simpan me-reload WAF dengan nginx -t + rollback. Uji dari IP lain: request ke-6 dalam semenit ke /login harus ditolak.','Saving reloads the WAF with nginx -t + rollback. Test from another IP: the 6th request within a minute to /login must be rejected.']},
+botprotect:{t:['Proteksi Bot — cara mengisi','Bot Protection — how to fill in'],
+i:['Klasifikasi bot dari User-Agent: allow (resmi), block (scanner), challenge (netral).','Bot classification by User-Agent: allow (official), block (scanners), challenge (neutral).'],
+items:[
+['Mode Challenge','Challenge Mode','Menentukan perlakuan bot challenge-list. Mode ketat bisa mengenai crawler sah yang belum terdaftar; pantau Log Ancaman sesudah mengubah.','Decides how challenge-list bots are treated. Strict mode can hit unlisted legitimate crawlers; watch Threat Log after changing.'],
+['Allow / Block / Challenge list','Allow / Block / Challenge lists','Allow = bot resmi tidak diganggu (Googlebot dll). Block = scanner/exploit tool ditolak. Challenge = bot netral diuji. Jangan masukkan bot pencari ke block.','Allow = official bots untouched (Googlebot etc). Block = scanners/exploit tools rejected. Challenge = neutral bots tested. Never put search bots in block.'],
+['Tambah Kategori Custom','Add Custom Category','Kategori tujuan, Key identifier (huruf/angka/underscore, contoh bot_internal), Label tampilan, dan User-Agent pattern pisah koma. Pattern terlalu umum (mis. bot) bisa mengenai banyak klien sah.','Target category, Key identifier (letters/digits/underscore, e.g. internal_bot), display Label, and comma-separated User-Agent patterns. An overly broad pattern (e.g. bot) can hit many legitimate clients.','bot-c-key,bot-c-label,bot-c-ua']],
+tip:['User-Agent mudah dipalsukan; proteksi bot adalah lapisan tambahan, bukan pengganti WAF dan rate limit.','User-Agent is easy to spoof; bot protection is an extra layer, not a replacement for WAF and rate limiting.']},
+proxy:{t:['Proxy & Perutean — cara mengisi','Proxy & Routing — how to fill in'],
+i:['Proxy host = domain publik diteruskan ke backend, lengkap SSL, basic auth, mTLS, jadwal, dan kesehatan upstream.','A proxy host forwards a public domain to a backend, with SSL, basic auth, mTLS, schedules, and upstream health.'],
+items:[
+['Domain & Upstream','Domain & Upstream','Domain contoh app.teelee.my.id. Upstream host:port backend, contoh 10.1.1.62:8080. Scheme https bila backend bicara TLS.','Domain e.g. app.teelee.my.id. Upstream is backend host:port, e.g. 10.1.1.62:8080. Use https scheme if the backend speaks TLS.'],
+['Opsi host','Host options','Proteksi WAF: lewatkan ModSecurity/CRS. WebSocket untuk aplikasi realtime. Block Exploits menolak pola umum. Force SSL mengalihkan HTTP ke HTTPS. Preset Header Keamanan menambah HSTS/CSP/nosniff.','WAF Protection: pass through ModSecurity/CRS. WebSocket for realtime apps. Block Exploits rejects common patterns. Force SSL redirects HTTP to HTTPS. Security Headers Preset adds HSTS/CSP/nosniff.'],
+['Upstream tambahan (load balancing)','Extra upstreams (load balancing)','Satu per baris: host:port [weight] [max_fails] [fail_timeout_detik]. Contoh: 10.1.1.63:8080 2 = bobot dua kali. Kosong = upstream tunggal.','One per line: host:port [weight] [max_fails] [fail_timeout_seconds]. E.g. 10.1.1.63:8080 2 = double weight. Empty = single upstream.'],
+['Verifikasi TLS upstream & SNI','Upstream TLS verification & SNI','Aktifkan untuk scheme https agar sertifikat backend diverifikasi (anti MITM ke backend). Isi SNI bila nama sertifikat backend berbeda dari host upstream.','Enable for https scheme so the backend certificate is verified (anti-MITM to backend). Set SNI if the backend certificate name differs from the upstream host.'],
+['Custom Nginx Config','Custom Nginx Config','Disisipkan dalam server block. Salah sintaks = simpan ditolak, config lama dipertahankan. Jangan duplikasi directive yang sudah dibuat form.','Inserted into the server block. A syntax error rejects the save and keeps the old config. Do not duplicate directives the form already creates.'],
+['SSL: Terbitkan / Upload','SSL: Issue / Upload','Terbitkan = Let Encrypt otomatis (domain harus mengarah ke WAF ini). Upload = tempel fullchain PEM + private key PEM dari CA lain. Email untuk notifikasi kedaluwarsa.','Issue = automatic Let Encrypt (domain must point to this WAF). Upload = paste fullchain PEM + private key PEM from another CA. Email is for expiry notices.'],
+['Basic Auth per Host/Path','Basic Auth per Host/Path','Host, Path, Username, Password min 12 karakter (disimpan ter-hash). Cocok melindungi /admin. Pengguna akan diminta login browser.','Host, Path, Username, Password min 12 characters (stored hashed). Good for protecting /admin. Users get a browser login prompt.','ba-host,ba-path,ba-user,ba-pass'],
+['mTLS per Host/Path','mTLS per Host/Path','Host harus SSL aktif. Upload CA Certificate PEM; hanya klien bersertifikat dari CA itu yang lolos. Mode menentukan wajib/opsional.','Host must have SSL active. Upload the CA Certificate PEM; only clients with certificates from that CA pass. Mode sets required/optional.','mtls-host,mtls-mode,mtls-ca'],
+['Schedules (WIB)','Schedules (WIB)','Nama, Host (* = semua), Jenis (Mode WAF/ACL/TV), nilai saat jendela aktif, Hari 1=Senin..7=Minggu pisah koma, Mulai-Selesai (boleh lewat tengah malam 22:00-06:00).','Name, Host (* = all), Kind (WAF mode/ACL/TV), value during the window, Days 1=Mon..7=Sun comma-separated, Start-End (may cross midnight 22:00-06:00).','sch-host,sch-kind,sch-days,sch-start,sch-end'],
+['Kesehatan Upstream','Upstream Health','Riwayat latency/loss hasil probe. Probe Sekarang menguji saat ini juga. Loss tinggi + latency naik = masalah backend/jaringan, bukan WAF.','Probe latency/loss history. Probe Now tests immediately. High loss + rising latency means backend/network trouble, not the WAF.']],
+tip:['Stream TCP/UDP ada di menu Stream. TV Portal diatur mode-nya lewat schedule jenis TV dan env TS_TV_MODE di host.','TCP/UDP streams live in the Streams menu. TV Portal mode is set via TV schedules and the TS_TV_MODE env on the host.']},
+streams:{t:['Stream — cara mengisi','Streams — how to fill in'],
+i:['Proxy Layer-4 TCP/UDP tanpa WAF: port publik diteruskan ke upstream.','Layer-4 TCP/UDP proxy without WAF: a public port forwarded to an upstream.'],
+items:[
+['Nama & Listen Port','Name & Listen Port','Nama bebas yang jelas, contoh dns-udp. Listen Port adalah port publik di host ini; jangan bentrok dengan 80/443/8181.','A clear free name, e.g. dns-udp. Listen Port is the public port on this host; do not clash with 80/443/8181.'],
+['Protokol','Protocol','TCP untuk layanan koneksi (SSH, database, MQTT), UDP untuk DNS/game/VoIP. Salah pilih = layanan tidak menjawab.','TCP for connection services (SSH, database, MQTT), UDP for DNS/games/VoIP. Wrong choice means the service never answers.'],
+['Upstream Host & Port','Upstream Host & Port','Alamat backend tujuan. Pastikan backend mengizinkan koneksi dari host WAF ini (firewall/ACL backend).','Destination backend address. Make sure the backend accepts connections from this WAF host (backend firewall/ACL).'],
+['Aktif','Active','Nonaktifkan untuk mematikan stream tanpa menghapus definisinya.','Deactivate to stop a stream without deleting its definition.']],
+tip:['Stream tidak melewati ModSecurity; lindungi backend dengan ACL alias/firewall dan autentikasi layanan itu sendiri.','Streams bypass ModSecurity; protect the backend with alias ACLs/firewall and the service own authentication.']},
+ai:{t:['AI & Otomasi — cara mengisi','AI & Automation — how to fill in'],
+i:['Provider AI untuk Log Intelligence dan webhook n8n untuk alert rules.','AI provider for Log Intelligence and n8n webhook for alert rules.'],
+items:[
+['Provider & Model','Provider & Model','Pilih provider lalu nama model persis seperti di provider. Endpoint hanya untuk Ollama/Custom (URL server sendiri).','Pick the provider, then the exact model name as in that provider. Endpoint is only for Ollama/Custom (your own server URL).','ai-provider,ai-model,ai-endpoint'],
+['API Key','API Key','Kunci dari provider; disimpan di server, tidak ditampilkan ulang. Kosongkan saat edit bila tidak ingin mengganti.','Key from the provider; stored on the server, never shown again. Leave empty when editing to keep the current one.','ai-key'],
+['Aktifkan Log Intelligence','Enable Log Intelligence','Mengizinkan ringkasan/analisa log oleh AI. Data sensitif diredaksi sebelum dikirim keluar.','Allows AI log summarization/analysis. Sensitive data is redacted before anything is sent out.','ai-enabled'],
+['Uji Koneksi','Test Connection','Selalu uji sebelum simpan; gagal biasanya API key salah, model tidak ada, atau endpoint tidak terjangkau.','Always test before saving; failures usually mean a wrong API key, missing model, or unreachable endpoint.'],
+['n8n Webhook URL','n8n Webhook URL','URL webhook workflow n8n penerima alert. Gunakan URL rahasia/bertoken dan HTTPS.','Webhook URL of the n8n workflow receiving alerts. Use a secret/tokenized HTTPS URL.']],
+tip:['Tanpa provider aktif, dashboard dan alert Telegram tetap berjalan normal; AI hanya lapisan analisa tambahan.','Without an active provider, the dashboard and Telegram alerts still work normally; AI is only an extra analysis layer.']},
+integ:{t:['Integrasi & Monitoring — cara mengisi','Integrations & Monitoring — how to fill in'],
+i:['LibreNMS, Telegram alert, keamanan akun admin, dan Wazuh.','LibreNMS, Telegram alerts, admin account security, and Wazuh.'],
+items:[
+['LibreNMS: URL & Token','LibreNMS: URL & Token','URL server LibreNMS dan X-Auth-Token dari menu API LibreNMS. Uji Koneksi dulu, baru Simpan.','LibreNMS server URL and the X-Auth-Token from the LibreNMS API menu. Test Connection first, then Save.','ln-url,ln-token'],
+['Telegram: Bot Token & Chat ID','Telegram: Bot Token & Chat ID','Bot Token dari BotFather. Chat ID tujuan: ID pribadi atau grup (grup biasanya negatif). Bot harus sudah di-start/diundang ke grup.','Bot Token from BotFather. Destination Chat ID: personal ID or group (groups are usually negative). The bot must be started/invited to the group first.'],
+['Alert serangan Telegram','Telegram attack alerts','Centang untuk alert otomatis dari worker (tanpa membuka dashboard). Ambang default 5 serangan/IP; RCE/SQLi lebih cepat (2x/10 menit). Cooldown mencegah spam IP+kategori yang sama.','Check for automatic worker alerts (no dashboard needed). Default threshold 5 attacks/IP; RCE/SQLi faster (2x/10 min). Cooldown prevents spam from the same IP+category.'],
+['Kirim password setup ke Telegram','Send setup password to Telegram','Hanya relevan saat setup awal. Matikan sesudah admin terbentuk agar password tidak beredar di chat.','Only relevant during initial setup. Turn it off once the admin exists so passwords do not circulate in chat.'],
+['Ganti Password','Change Password','Password saat ini + password baru min 12 karakter. Sesi login lain dicabut. Lupa password: reset dari host dengan perintah reset-admin yang tertulis di panel.','Current password + new password min 12 characters. Other sessions are revoked. Forgot it: reset from the host with the reset-admin command shown in the panel.','pw-current,pw-new'],
+['Wazuh SIEM','Wazuh SIEM','Belum aktif; panel ini penanda integrasi menyusul.','Not active yet; this panel marks a coming integration.']],
+tip:['Alert Telegram tidak memuat query string mentah dan dibatasi global 20/10 menit lalu diringkas, agar tidak banjir saat serangan terdistribusi.','Telegram alerts carry no raw query strings and are globally capped at 20/10 minutes then summarized, to avoid flooding during distributed attacks.']}
+};
+let helpPage='dash';
+function helpLang(){return (typeof curLang!=='undefined'&&curLang==='en')?1:0;}
+function renderHelp(p){
+  helpPage=HELP[p]?p:'dash';
+  const h=HELP[helpPage],L=helpLang();
+  const el=document.getElementById('help-body');if(!el)return;
+  document.getElementById('help-title').textContent='❓ '+(L?'Guide':'Panduan')+' — '+h.t[L];
+  let s='<p class="help-intro">'+esc(h.i[L])+'</p>';
+  h.items.forEach(it=>{
+    s+='<div class="help-item" data-f="'+esc(it[4]||'')+'"><b>'+esc(it[L])+'</b><p>'+esc(it[2+L])+'</p></div>';
+  });
+  s+='<div class="help-tip">💡 '+esc(h.tip[L])+'</div>';
+  el.innerHTML=s;el.scrollTop=0;
+}
+function applyHelpPref(open){
+  document.body.classList.toggle('help-open',open);
+  document.body.classList.toggle('help-hidden',!open);
+  const b=document.getElementById('help-btn');
+  if(b)b.textContent='❓ '+(helpLang()?'Guide':'Panduan');
+}
+function toggleHelp(){
+  const open=!document.body.classList.contains('help-open');
+  applyHelpPref(open);
+  try{localStorage.setItem('ts_help',open?'open':'hidden');}catch(_e){}
+}
+function initHelp(){
+  let pref=null;try{pref=localStorage.getItem('ts_help');}catch(_e){}
+  const open=pref?pref==='open':window.innerWidth>1000;
+  applyHelpPref(open);
+  renderHelp('dash');
+  document.addEventListener('focusin',e=>{
+    const id=e.target&&e.target.id;if(!id)return;
+    document.querySelectorAll('#help-body .help-item').forEach(it=>{
+      const f=(it.dataset.f||'').split(',').filter(Boolean);
+      const hit=f.includes(id);
+      it.classList.toggle('hl',hit);
+      if(hit&&document.body.classList.contains('help-open'))it.scrollIntoView({block:'nearest',behavior:'smooth'});
+    });
+  });
+}
+initHelp();
 applyLang();
 </script>
 </body></html>
