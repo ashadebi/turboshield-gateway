@@ -125,7 +125,7 @@ services:
       - ./waf/logs:/var/log/turboshield:ro
 
 
-  # -------- Dashboard administrasi (Rust) port 8181 --------
+  # -------- Backend dashboard administrasi (Rust, API saja) --------
   # Cutover vsaas 18 Des 2026 sesudah validasi 39/39 di stack WAF asli.
   # Format data sama dengan backend Python lama (admin.json PBKDF2,
   # sessions ter-hash, threats.db, JSON config) — rollback cukup
@@ -147,8 +147,10 @@ services:
         max-size: "10m"
         max-file: "3"
     networks: [tsnet]
-    ports:
-      - "${TS_BIND_IP:-127.0.0.1}:8181:8181"  # jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
+    # Backend TIDAK dipublish ke LAN — hanya jaringan internal compose.
+    # Pintu masuk user adalah service frontend (8181) yang mem-proxy /api/*.
+    expose:
+      - "8181"
     working_dir: /app
     environment:
       TS_BIND: "0.0.0.0:8181"
@@ -173,3 +175,33 @@ services:
       - ./dashboard/data:/app/data
       - ./waf:/waf                              # baca audit log + tulis managed rules + proxy hosts + certs
       - /var/run/docker.sock:/var/run/docker.sock   # reload WAF via docker
+
+  # -------- Frontend dashboard (nginx static, service terpisah) --------
+  # Menyajikan HTML/CSS/JS statis (vanilla JS, bukan React; Chart.js +
+  # font Inter self-host di dashboard/static/assets) dan mem-proxy
+  # /api/* ke backend Rust. Frontend mati -> API/WAF tetap jalan;
+  # backend mati -> shell statis tampil dengan error yang jelas.
+  frontend:
+    image: nginx:1.30.7-alpine
+    container_name: ts-frontend
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [tsnet]
+    ports:
+      - "${TS_BIND_IP:-127.0.0.1}:8181:8080"  # jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
+    environment:
+      TZ: "Asia/Jakarta"
+    volumes:
+      - ./dashboard/static:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

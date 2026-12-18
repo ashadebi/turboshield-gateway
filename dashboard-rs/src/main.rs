@@ -30,9 +30,12 @@ use std::sync::{Arc, Mutex};
 use threats::ThreatStore;
 use util::*;
 
-const CSP: &str = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; \
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; \
+// CSP tanpa CDN eksternal: Chart.js + font Inter self-host di /assets
+// (audit CVE frontend 18 Des 2026). 'unsafe-inline' masih perlu karena
+// JS/CSS dashboard inline; eksternalisasi + nonce adalah P1 terpisah.
+const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
+style-src 'self' 'unsafe-inline'; \
+font-src 'self' data:; img-src 'self' data:; \
 connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; \
 frame-ancestors 'none'";
 
@@ -671,6 +674,9 @@ async fn assets(
                 "ico" => "image/x-icon",
                 "webp" => "image/webp",
                 "gif" => "image/gif",
+                "js" => "text/javascript; charset=utf-8",
+                "css" => "text/css; charset=utf-8",
+                "woff2" => "font/woff2",
                 _ => "application/octet-stream",
             };
             Response::builder()
@@ -1388,6 +1394,18 @@ async fn api_custom_set(
     Json(json!({
         "status": if ok { "ok" } else { "reload_failed" },
         "reload_msg": msg,
+    }))
+    .into_response()
+}
+
+// Keadaan awal untuk shell frontend statis (service terpisah):
+// frontend menyajikan index.html, lalu mengarahkan ke setup/login/
+// dashboard berdasarkan jawaban ini. Tanpa data sensitif.
+async fn api_bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let jar = cookies(&headers);
+    Json(json!({
+        "setup_required": !admin_exists(&state.cfg),
+        "authenticated": valid_session(&state.cfg, jar.get("ts_session").map(String::as_str)).is_some(),
     }))
     .into_response()
 }
@@ -3207,6 +3225,7 @@ async fn main() {
         .route("/api/waf", get(api_waf_get).post(api_waf_set))
         .route("/api/custom-rules", get(api_custom_get).post(api_custom_set))
         .route("/api/health", get(api_health))
+        .route("/api/bootstrap", get(api_bootstrap))
         .route("/api/proxy-hosts", get(api_hosts_list).post(api_hosts_save))
         .route("/api/proxy-hosts/delete", post(api_hosts_delete))
         .route("/api/rate-limits", get(api_rl_list).post(api_rl_save))

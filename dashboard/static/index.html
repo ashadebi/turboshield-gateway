@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TurboShield</title>
+<link href="/assets/fonts.css" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    background:linear-gradient(150deg,#0c2530,#10333f 55%,#0e9f8a 160%);color:#eaf4f2;padding:24px}
+  .card{max-width:440px;width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+    border-radius:16px;padding:32px 28px;text-align:center;backdrop-filter:blur(8px)}
+  .logo{font-size:28px;font-weight:800;letter-spacing:.2px}
+  .logo span{color:#2fd4b6}
+  .sub{opacity:.75;font-size:13px;margin-top:4px}
+  .spin{width:34px;height:34px;margin:26px auto 14px;border-radius:50%;
+    border:3px solid rgba(255,255,255,.2);border-top-color:#2fd4b6;animation:r .8s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}
+  .msg{font-size:14px;line-height:1.55}
+  .err{display:none}
+  .err h2{font-size:17px;margin:18px 0 8px}
+  .err p{font-size:13.5px;line-height:1.6;opacity:.85;margin:6px 0}
+  button{margin-top:16px;background:#0e9f8a;color:#fff;border:0;border-radius:10px;
+    padding:10px 22px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{background:#0b8571}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">Turbo<span>Shield</span></div>
+  <div class="sub">WAF Gateway</div>
+  <div id="loading">
+    <div class="spin"></div>
+    <div class="msg" id="loading-msg">Memuat… / Loading…</div>
+  </div>
+  <div class="err" id="err">
+    <h2 id="err-title">Backend tidak terjangkau</h2>
+    <p id="err-body">Halaman ini disajikan service frontend, tetapi service backend
+      TurboShield sedang tidak menjawab. WAF dan proxy tetap berjalan.
+      Coba lagi sebentar lagi; bila tetap gagal, periksa container
+      <b>ts-dashboard</b> di host.</p>
+    <p id="err-body-en" style="opacity:.6">The frontend service served this page, but the
+      TurboShield backend service is not responding. The WAF and proxies keep
+      running. Retry shortly; if it persists, check the <b>ts-dashboard</b>
+      container on the host.</p>
+    <button id="retry" type="button">Coba Lagi / Retry</button>
+  </div>
+</div>
+<script>
+(function(){
+  // Shell bootstrap: frontend statis terpisah dari backend API.
+  // Tanya backend keadaan awal, lalu arahkan ke halaman statis yang tepat.
+  function go(){
+    document.getElementById('err').style.display='none';
+    document.getElementById('loading').style.display='block';
+    fetch('/api/bootstrap',{headers:{'Accept':'application/json'}})
+      .then(function(r){ if(!r.ok) throw new Error('http '+r.status); return r.json(); })
+      .then(function(j){
+        if(location.hostname==='tv.teelee.my.id'){ location.replace('/tv.html'); return; }
+        if(j.setup_required){ location.replace('/setup.html'); return; }
+        if(j.authenticated){ location.replace('/dashboard.html'); return; }
+        location.replace('/login.html');
+      })
+      .catch(function(){
+        document.getElementById('loading').style.display='none';
+        document.getElementById('err').style.display='block';
+      });
+  }
+  document.getElementById('retry').addEventListener('click',go);
+  go();
+})();
+</script>
+</body>
+</html>
