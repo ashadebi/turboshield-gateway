@@ -97,7 +97,7 @@ body.dark .msg.err{color:#ff9d9d}
 .pill{font-size:11px;padding:2px 8px;border-radius:20px;background:var(--lav);color:var(--blue);border:1px solid #b9c4e8}
 .pill.off{background:var(--danger-bg);color:var(--red);border-color:#f0b8bc}
 .pill.det{background:var(--warn-bg);color:var(--amb);border-color:#e8c99f}
-/* Severity + data rapi (audit 2026-12-17) */
+/* Tingkat Bahaya + data rapi (audit 2026-12-17) */
 .badge.kritis{background:#f6e8f5;color:#a4359a;border-color:#e3b8e0}
 .badge.tinggi{background:var(--danger-bg);color:#c0392b;border-color:#f0b8bc}
 .badge.sedang{background:var(--warn-bg);color:#b9761f;border-color:#e8c99f}
@@ -147,17 +147,17 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
     <a data-p="dash" class="active">📊 Dashboard</a>
     <a data-p="analytics">📈 Analitik Trafik</a>
     <div class="sec">Keamanan</div>
-    <a data-p="waf">🛡️ WAF &amp; Security</a>
-    <a data-p="engines">🧩 Security Engines</a>
-    <a data-p="threats">🚨 Threat Log</a>
-    <a data-p="ratelimit">⏱️ Rate Limiting</a>
-    <a data-p="botprotect">🤖 Bot Protection</a>
+    <a data-p="waf">🛡️ WAF &amp; Keamanan</a>
+    <a data-p="engines">🧩 Mesin Keamanan</a>
+    <a data-p="threats">🚨 Log Ancaman</a>
+    <a data-p="ratelimit">⏱️ Pembatasan Rate</a>
+    <a data-p="botprotect">🤖 Proteksi Bot</a>
     <a data-p="aliases">🧱 Aliases &amp; ACL</a>
     <div class="sec">Jaringan</div>
-    <a data-p="proxy">🌐 Proxy &amp; Routing</a>
-    <a data-p="streams">🔀 Streams</a>
+    <a data-p="proxy">🌐 Proxy &amp; Perutean</a>
+    <a data-p="streams">🔀 Stream</a>
     <div class="sec">Kecerdasan</div>
-    <a data-p="ai">🤖 AI &amp; Automation</a>
+    <a data-p="ai">🤖 AI &amp; Otomasi</a>
     <a data-p="integ">📡 Integrasi &amp; Monitoring</a>
   </div>
 </div>
@@ -188,13 +188,13 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
     </div>
     <div class="grid2">
       <div class="panel"><h3>📈 Serangan per Kategori</h3><div style="position:relative"><canvas id="chart-cat" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-cat-empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan tercatat</div></div></div>
-      <div class="panel"><h3>🌡️ System Health</h3>
+      <div class="panel"><h3>🌡️ Kesehatan Sistem</h3>
         <table><tbody id="health-tbl"><tr><td colspan="2" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
       </div>
     </div>
     <div class="grid2">
       <div class="panel"><h3>📊 Tren Serangan 24 Jam Terakhir (per jam, WIB)</h3><div style="position:relative"><canvas id="chart-trend" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-trend-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan 24 jam terakhir</div></div></div>
-      <div class="panel"><h3>🎯 Top Penyerang &amp; Target</h3>
+      <div class="panel"><h3>🎯 Penyerang &amp; Target Teratas</h3>
         <p style="color:var(--mut);font-size:12px;margin:0 0 6px"><b>Top IP</b> (klik untuk filter Threat Log)</p>
         <div class="toplist" id="top-ips"><p style="color:var(--mut);font-size:13px">Memuat…</p></div>
         <p style="color:var(--mut);font-size:12px;margin:14px 0 6px"><b>Top URI</b></p>
@@ -204,7 +204,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       </div>
     </div>
     <div class="panel"><h3>🚨 Serangan Terbaru (Live Threat Feed)</h3>
-      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>URI</th><th>Kategori</th><th>Severity</th><th>Status</th></tr></thead>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Metode</th><th>URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Status</th></tr></thead>
       <tbody id="recent-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
     </div>
   </div>
@@ -299,7 +299,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <!-- WAF -->
   <div class="page" id="p-waf">
     <div class="panel">
-      <h3>🛡️ Engine Mode <span class="pill" id="waf-pill">–</span></h3>
+      <h3>🛡️ Mode Engine <span class="pill" id="waf-pill">–</span></h3>
       <p style="color:var(--mut);font-size:13px">Atur cara kerja WAF terhadap request berbahaya.</p>
       <div class="toggle-row" id="mode-toggle">
         <div class="opt" data-m="On">🟢 Blocking<br><small>Blokir serangan (produksi)</small></div>
@@ -312,12 +312,12 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <div class="msg" id="waf-msg"></div>
     </div>
     <div class="panel" style="margin-top:16px">
-      <h3>✏️ Custom Rules</h3>
+      <h3>✏️ Aturan Khusus</h3>
       <p style="color:var(--mut);font-size:13px">Aturan khusus (whitelist IP, blokir User-Agent, rate-limit). Format ModSecurity SecLang.</p>
       <textarea id="custom" rows="12" class="mono"></textarea>
       <button class="save" onclick="saveCustom()">💾 Simpan Custom Rules &amp; Reload</button>
       <div class="msg" id="custom-msg"></div>
-  
+    </div>
     <div class="panel" style="margin-top:16px">
       <h3>🧩 CRS Rule Exclusion per Host/Path + DetectionOnly per Host</h3>
       <p style="color:var(--mut);font-size:13px">Nonaktifkan rule CRS tertentu untuk host/path yang false-positive (klik rule-id di Threat Log untuk mengisi form ini), dan atur mode WAF per host (DetectionOnly = learning mode, catat saja).</p>
@@ -345,14 +345,14 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <!-- SECURITY ENGINES -->
   <div class="page" id="p-engines">
     <div class="panel">
-      <h3>🧩 Security Engines</h3>
-      <p style="color:var(--mut);font-size:13px">Mode aktif: Coraza/ModSecurity sebagai primary WAF + CrowdSec sebagai extra IPS/reputation layer. open-appsec diskip dulu.</p>
+      <h3>🧩 Mesin Keamanan</h3>
+      <p style="color:var(--mut);font-size:13px">Mode aktif: ModSecurity + OWASP CRS sebagai WAF utama, CrowdSec sebagai lapisan IPS/reputasi tambahan.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>Primary WAF: Coraza / ModSecurity CRS</b><p class="mono" id="eng-coraza">loading</p><span class="pill">aktif</span><p style="color:var(--mut);font-size:12px;margin-top:10px">Mendeteksi dan memblokir serangan HTTP per request via OWASP CRS.</p></div>
-        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>Extra Protection: CrowdSec</b><p class="mono" id="eng-crowdsec">loading</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><label><input type="checkbox" id="eng-crowdsec-enabled" style="width:auto"> Aktifkan CrowdSec</label><button class="btn small" onclick="refreshCrowdsec()">🔄 Status</button></div><label style="display:block;margin-top:8px">Mode</label><select id="eng-crowdsec-mode"><option value="detect">Detect only</option><option value="block">Block (butuh bouncer)</option></select><p style="color:var(--mut);font-size:12px;margin-top:10px">Membaca log Coraza/nginx lalu membuat keputusan ban IP. Blocking butuh bouncer.</p></div>
+        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>WAF Utama: ModSecurity + OWASP CRS</b><p class="mono" id="eng-coraza">Memuat…</p><span class="pill">aktif</span><p style="color:var(--mut);font-size:12px;margin-top:10px">Mendeteksi dan memblokir serangan HTTP per request via OWASP CRS.</p></div>
+        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>Proteksi Tambahan: CrowdSec</b><p class="mono" id="eng-crowdsec">Memuat…</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><label><input type="checkbox" id="eng-crowdsec-enabled" style="width:auto"> Aktifkan CrowdSec</label><button class="btn small" onclick="refreshCrowdsec()">🔄 Status</button></div><label style="display:block;margin-top:8px">Mode</label><select id="eng-crowdsec-mode"><option value="detect">Deteksi saja</option><option value="block">Blokir (butuh bouncer)</option></select><p style="color:var(--mut);font-size:12px;margin-top:10px">Membaca log ModSecurity/nginx lalu membuat keputusan ban IP. Pemblokiran butuh bouncer.</p></div>
       </div>
       <button class="save" style="margin-top:14px" onclick="saveEngines()">💾 Simpan Pilihan</button>
-      <button class="btn small" style="margin-left:8px" onclick="reloadCrowdsec()">♻️ Restart CrowdSec/Bouncer</button>
+      <button class="btn small" style="margin-left:8px" onclick="reloadCrowdsec()">♻️ Muat Ulang CrowdSec/Bouncer</button>
       <div class="msg" id="eng-msg"></div>
     </div>
   </div>
@@ -360,7 +360,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <!-- THREATS -->
   <div class="page" id="p-threats">
 
-    <div class="panel" style="margin-bottom:16px"><h3>🔴 Live View (realtime SSE) <span class="pill off" id="live-pill">berhenti</span></h3>
+    <div class="panel" style="margin-bottom:16px"><h3>🔴 Tampilan Langsung (SSE realtime) <span class="pill off" id="live-pill">berhenti</span></h3>
       <div class="filter-bar">
         <div class="fld"><label>Kategori</label><select id="live-cat"><option value="">Semua</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
         <div class="fld"><label>IP</label><input id="live-ip" placeholder="opsional"/></div>
@@ -372,7 +372,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <tbody id="live-tbl"><tr><td colspan="6" style="color:var(--mut)">Klik “Mulai Live” untuk streaming event ancaman baru (maks 100 baris ditampilkan).</td></tr></tbody></table>
     </div>
 
-    <div class="panel"><h3>🚨 Threat Log Lengkap</h3>
+    <div class="panel"><h3>🚨 Log Ancaman Lengkap</h3>
       <div class="filter-bar">
         <div class="fld"><label>Cari (IP / URI)</label><input id="th-q" placeholder="contoh: 1.2.3.4 atau /wp-admin"/></div>
         <div class="fld"><label>Kategori</label><select id="th-cat"><option value="">Semua kategori</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
@@ -385,7 +385,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
         <button class="save secondary" onclick="exportThreats('json')">⬇ JSON</button>
       </div>
       <p style="color:var(--mut);font-size:12px;margin-bottom:10px" id="threats-total"></p>
-      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule / Rule-ID</th><th>Aksi</th></tr></thead>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Metode</th><th>Host / URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule / Rule-ID</th><th>Aksi</th></tr></thead>
       <tbody id="threats-tbl"></tbody></table>
       <div class="pager">
         <button class="save secondary" id="th-prev" onclick="threatPrev()">← Sebelumnya</button>
@@ -405,7 +405,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
         <div class="fld"><label>Cari di log audit mentah (IP / URI / host / pesan)</label><input id="log-q" placeholder="contoh: 203.0.113.10 atau wp-admin"/></div>
         <button class="save" onclick="loadAuditLog()">📖 Baca Log</button>
       </div>
-      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Status</th><th>Detail</th></tr></thead>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Metode</th><th>Host / URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Status</th><th>Detail</th></tr></thead>
       <tbody id="audit-tbl"><tr><td colspan="8" style="color:var(--mut)">Klik “Baca Log” untuk melihat event audit terakhir (teredaksi).</td></tr></tbody></table>
     </div>
   </div>
@@ -413,7 +413,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <!-- RATE LIMITING -->
   <div class="page" id="p-ratelimit">
     <div class="panel">
-      <h3>⏱️ Rate Limiting per Host <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openRlForm()">➕ Tambah Rule</button></h3>
+      <h3>⏱️ Pembatasan Rate per Host <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openRlForm()">➕ Tambah Rule</button></h3>
       <p style="color:var(--mut);font-size:13px">Batasi laju request per scope (IP/header/cookie/API-key) untuk path tertentu di suatu host. Contoh: <code>/login</code> 5 req/menit per-IP, <code>/api</code> 100 req/detik per API-key.</p>
       <table><thead><tr><th>Host</th><th>Path</th><th>Scope</th><th>Limit</th><th>Burst</th><th>Status</th><th>Aksi</th></tr></thead>
       <tbody id="rl-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
@@ -458,7 +458,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <h3>🤖 Mode Challenge <span class="pill" id="bot-mode-pill">–</span></h3>
       <p style="color:var(--mut);font-size:13px">Bot non-jahat (curl, python-requests, scraper generik) tanpa infra CAPTCHA — pilih perlakuannya:</p>
       <div class="toggle-row" id="bot-mode-toggle">
-        <div class="opt" data-m="log">📝 Log Only<br><small>Tercatat di Threat Log, tetap diteruskan (fail-open)</small></div>
+        <div class="opt" data-m="log">📝 Hanya Catat<br><small>Tercatat di Threat Log, tetap diteruskan (fail-open)</small></div>
         <div class="opt" data-m="block">🚫 Block<br><small>Ditolak 403 (lebih ketat, bisa false-positive)</small></div>
       </div>
     </div>
@@ -507,13 +507,12 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
         <div><label>Domain (contoh: app.teelee.my.id)</label><input id="f-domain" placeholder="app.teelee.my.id"/></div>
         <div><label>Upstream / Backend (host:port)</label><input id="f-upstream" placeholder="192.168.1.10:3000"/></div>
         <div><label>Scheme ke backend</label><select id="f-scheme"><option value="http">http</option><option value="https">https</option></select></div>
-        <div><label data-i18n="waf_protect">🛡️ Proteksi WAF (Coraza/ModSecurity)</label>
+        <div><label data-i18n="waf_protect">🛡️ Proteksi WAF (ModSecurity/CRS)</label>
           <select id="f-waf">
             <option value="Off">🔴 Off — WAF disable (normal page)</option>
             <option value="On">🟢 On — Blocking (blokir serangan)</option>
             <option value="DetectionOnly">🟡 Detection Only (catat saja)</option>
           </select></div>
-        </div>
         <div style="grid-column:1/3"><label data-i18n="options">Opsi</label>
           <div style="display:flex;gap:14px;margin-top:10px;font-size:13px">
             <label style="margin:0"><input type="checkbox" id="f-ws" checked style="width:auto"> WebSocket</label>
@@ -524,7 +523,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-        <div><label>Preset Security Headers</label>
+        <div><label>Preset Header Keamanan</label>
           <select id="f-headers"><option value="off">Off</option><option value="basic">Basic (nosniff, frame, referrer, permissions)</option><option value="strict">Strict (+ HSTS di SSL, CSP)</option></select></div>
         <div><label>SNI upstream (bila verifikasi TLS aktif)</label><input id="f-sni" placeholder="kosong = Host request"/></div>
       </div>
@@ -553,7 +552,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
         </div>
         <div style="border:1px solid var(--line);border-radius:10px;padding:16px">
           <h4 style="font-size:14px;margin-bottom:8px">📤 Upload Sertifikat Sendiri</h4>
-          <label>Certificate (fullchain PEM)</label>
+          <label>Sertifikat (fullchain PEM)</label>
           <textarea id="up-cert" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
           <label>Private Key (PEM)</label>
           <textarea id="up-key" rows="4" class="mono" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
@@ -576,7 +575,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       </div>
       <button class="save" onclick="saveBasicAuth()">💾 Simpan Basic Auth &amp; Reload</button>
       <div class="msg" id="ba-msg"></div>
-      <h4 style="font-size:14px;margin:18px 0 8px">🪪 mTLS Client Certificate</h4>
+      <h4 style="font-size:14px;margin:18px 0 8px">🪪 Sertifikat Klien mTLS</h4>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
         <div><label>Proxy Host (SSL harus aktif)</label><select id="mtls-host"></select></div>
         <div><label>Mode</label><select id="mtls-mode"><option value="off">Off</option><option value="on">On — wajib sertifikat klien</option><option value="optional">Optional — terima bila ada</option></select></div>
@@ -605,7 +604,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
     </div>
 
     <div class="panel" style="margin-top:16px">
-      <h3>💓 Health History &amp; Quality Upstream <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="probeHealth()">🔌 Probe Sekarang</button></h3>
+      <h3>💓 Riwayat Kesehatan &amp; Kualitas Upstream <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="probeHealth()">🔌 Probe Sekarang</button></h3>
       <p style="color:var(--mut);font-size:13px">Probe TCP berkala (worker tiap 5 menit) per upstream: latency rata-rata/maks dan loss % 24 jam terakhir — membedakan masalah WAF vs backend.</p>
       <table><thead><tr><th>Host</th><th>Upstream</th><th>Status Terakhir</th><th>Sampel</th><th>Loss</th><th>Latency Rata-rata</th><th>Latency Maks</th><th>Terakhir (WIB)</th></tr></thead>
       <tbody id="health-tbl2"><tr><td colspan="8" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
@@ -619,9 +618,9 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <!-- STREAMS -->
   <div class="page" id="p-streams">
     <div class="panel">
-      <h3>🔀 Streams <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openStreamForm()">➕ Tambah Stream</button></h3>
+      <h3>🔀 Stream <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openStreamForm()">➕ Tambah Stream</button></h3>
       <p style="color:var(--mut);font-size:13px">TCP/UDP forwarding seperti Nginx Proxy Manager Streams. Catatan: stream tidak melewati ModSecurity/WAF HTTP.</p>
-      <table><thead><tr><th>Nama</th><th>Listen</th><th>Protocol</th><th>Forward To</th><th>Status</th><th>Aksi</th></tr></thead>
+      <table><thead><tr><th>Nama</th><th>Listen</th><th>Protokol</th><th>Teruskan Ke</th><th>Status</th><th>Aksi</th></tr></thead>
       <tbody id="streams-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
       <div class="msg" id="streams-msg"></div>
     </div>
@@ -630,8 +629,8 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
         <div><label>Nama</label><input id="s-name" placeholder="mysql-prod"/></div>
         <div><label>Listen Port</label><input id="s-listen" type="number" min="1" max="65535" placeholder="3306"/></div>
-        <div><label>Protocol</label><select id="s-proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
-        <div><label>Upstream Host</label><input id="s-uphost" placeholder="10.1.1.10 atau container-name"/></div>
+        <div><label>Protokol</label><select id="s-proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
+        <div><label>Upstream Host</label><input id="s-uphost" placeholder="10.1.1.10 atau nama container"/></div>
         <div><label>Upstream Port</label><input id="s-upport" type="number" min="1" max="65535" placeholder="3306"/></div>
         <div><label>Aktif</label><select id="s-enabled"><option value="true">Aktif</option><option value="false">Nonaktif</option></select></div>
       </div>
@@ -710,7 +709,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
 
     <div class="panel" style="margin-top:16px">
       <h3>🔐 Keamanan Akun Admin</h3>
-      <p style="color:var(--mut);font-size:13px">Ganti password admin (minimal 12 karakter). Sesi login lain akan dicabut. Lupa password? Reset dari host: <code>docker exec -it ts-dashboard python3 /app/reset_admin.py</code></p>
+      <p style="color:var(--mut);font-size:13px">Ganti password admin (minimal 12 karakter). Sesi login lain akan dicabut. Lupa password? Reset dari host: <code>docker exec -it ts-dashboard /app/bin/turboshield-dashboard reset-admin</code></p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
         <div><label>Password saat ini</label><input id="pw-current" type="password" autocomplete="current-password"/></div>
         <div><label>Password baru</label><input id="pw-new" type="password" autocomplete="new-password"/></div>
@@ -736,6 +735,7 @@ nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
   document.getElementById('p-'+p).classList.add('active');document.getElementById('ptitle').textContent=titles[p];
   if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();if(p==='aliases')loadAliases();if(p==='analytics')loadAnalytics();
 });
+function tr(id,en){return (typeof curLang!=='undefined'&&curLang==='en')?en:id;}
 function badge(c){const m={sqli:'SQL Injection',xss:'XSS',rce:'RCE',lfi:'LFI/Traversal',anomaly:'Anomaly'};
   const cls=['sqli','xss','rce','lfi','anomaly'].includes(c)?c:'def';return `<span class="badge ${cls}">${esc(m[c]||c)}</span>`;}
 
@@ -751,13 +751,13 @@ async function post(url,body){
     r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':CSRF},body:body||new URLSearchParams()});}
   return r;
 }
-function fmtNum(n){return Number(n||0).toLocaleString('id-ID');}
+function fmtNum(n){return Number(n||0).toLocaleString((typeof curLang!=='undefined'&&curLang==='en')?'en-US':'id-ID');}
 function fmtBytes(n){n=Number(n||0);if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB';}
 function fmtWIB(t){
   if(!t)return '-';
   const d=new Date(t);
   if(isNaN(d))return String(t).slice(0,25);
-  return d.toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' WIB';
+  return d.toLocaleString((typeof curLang!=='undefined'&&curLang==='en')?'en-US':'id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' WIB';
 }
 const SEV_LABEL={kritis:'🔴 Kritis',tinggi:'🟠 Tinggi',sedang:'🟡 Sedang',rendah:'⚪ Rendah'};
 function sevBadge(sev){const k=['kritis','tinggi','sedang','rendah'].includes(sev)?sev:'rendah';
@@ -988,23 +988,38 @@ async function logout(){await post('/api/logout');location.href='/';}
 
 
 // ============ SECURITY ENGINES ============
+function engineStatusText(st){
+ const state=(st&&st.state)||(st&&st.container)||'';
+ const health=(st&&st.health)||'';
+ if(state==='running'||state==='healthy')return '🟢 berjalan'+(health&&health!=='n/a'?' ('+health+')':'');
+ if(state==='not_installed')return '⚪ belum terpasang / container tidak ditemukan';
+ if(!state)return '⚪ status tidak diketahui';
+ return '🟡 '+state+(health&&health!=='n/a'?' ('+health+')':'');
+}
 async function loadEngines(){
- const r=await fetch('/api/security-engines'); const j=await r.json(); const c=j.config||{}, st=j.status||{};
- document.getElementById('eng-coraza').textContent=JSON.stringify(st.coraza||{});
- document.getElementById('eng-crowdsec').textContent=JSON.stringify(st.crowdsec||{},null,2);
- document.getElementById('eng-crowdsec-enabled').checked=!!(c.crowdsec&&c.crowdsec.enabled);
- document.getElementById('eng-crowdsec-mode').value=(c.crowdsec&&c.crowdsec.mode)||'detect';
+ const cor=document.getElementById('eng-coraza'),cs=document.getElementById('eng-crowdsec');
+ try{
+  const r=await fetch('/api/security-engines');if(r.status===401){location.href='/';return;}
+  const j=await r.json(); const c=j.config||{}, st=j.status||{};
+  cor.textContent='Status WAF: '+engineStatusText(st.coraza);
+  const crowd=st.crowdsec||{};
+  cs.textContent='Container: '+engineStatusText(crowd)+' · Bouncer: '+engineStatusText({container:crowd.bouncer})+
+    ((c.crowdsec&&c.crowdsec.enabled)?'':' · CrowdSec belum diaktifkan — centang "Aktifkan CrowdSec" lalu Simpan Pilihan.');
+  document.getElementById('eng-crowdsec-enabled').checked=!!(c.crowdsec&&c.crowdsec.enabled);
+  document.getElementById('eng-crowdsec-mode').value=(c.crowdsec&&c.crowdsec.mode)||'detect';
+ }catch(e){cor.textContent='⚠️ Gagal memuat status engine: '+e.message;cs.textContent='';}
 }
 async function saveEngines(){
  const b=new URLSearchParams({crowdsec_enabled:document.getElementById('eng-crowdsec-enabled').checked,crowdsec_mode:document.getElementById('eng-crowdsec-mode').value});
  const m=document.getElementById('eng-msg');
- try{const r=await post('/api/security-engines',b); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent=(r.ok?'✅ ':'⚠️ ')+(j.note||j.detail||'saved'); loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
+ try{const r=await post('/api/security-engines',b); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent=(r.ok?'✅ ':'⚠️ ')+(j.note||j.detail||'tersimpan'); loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
 }
 async function refreshCrowdsec(){
- const r=await fetch('/api/security-engines'); const j=await r.json(); const st=j.status&&j.status.crowdsec||{}; document.getElementById('eng-crowdsec').textContent=JSON.stringify(st,null,2); }
+ const r=await fetch('/api/security-engines'); const j=await r.json(); const st=j.status&&j.status.crowdsec||{};
+ document.getElementById('eng-crowdsec').textContent='Container: '+engineStatusText(st)+' · Bouncer: '+engineStatusText({container:st.bouncer}); }
 async function reloadCrowdsec(){
  const m=document.getElementById('eng-msg');
- try{const r=await post('/api/security-engines/crowdsec/reload'); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent='✅ CrowdSec reload done'; await loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
+ try{const r=await post('/api/security-engines/crowdsec/reload'); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent='✅ CrowdSec berhasil dimuat ulang.'; await loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
 }
 
 
@@ -1015,8 +1030,8 @@ async function loadHosts(){
   AI_PROVIDERS=j.ai_providers||{};
   HOSTS=j.hosts||[];
   const t=document.getElementById('hosts-tbl');
-  if(!HOSTS.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada proxy host. Klik "Tambah Host".</td></tr>';return;}
   loadProxyExtras();
+  if(!HOSTS.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada proxy host yang dikonfigurasi. Klik "➕ Tambah Host" untuk menambahkan domain + upstream pertama.</td></tr>';return;}
   t.innerHTML=HOSTS.map((h,idx)=>{
     const ssl=h.ssl&&h.ssl.enabled;
     const wm=h.waf_mode||'On';
@@ -1083,7 +1098,7 @@ async function saveHost(){
     m.className='msg ok';m.textContent='✅ Host tersimpan & WAF di-reload.';loadHosts();setTimeout(closeHostForm,900);
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
-async function delHost(idx){const h=HOSTS[idx];if(!h)return;const domain=h.domain;if(!confirm('Hapus host '+domain+'?'))return;
+async function delHost(idx){const h=HOSTS[idx];if(!h)return;const domain=h.domain;if(!confirm(tr('Hapus host ','Delete host ')+domain+'?'))return;
   await post('/api/proxy-hosts/delete',new URLSearchParams({domain}));
   loadHosts();}
 function openSSL(idx){const domain=HOSTS[idx]?HOSTS[idx].domain:'';if(!domain)return;document.getElementById('ssl-domain').textContent=domain;
@@ -1122,7 +1137,7 @@ function openStreamForm(){editingStream=null;document.getElementById('stream-for
 function closeStreamForm(){document.getElementById('stream-form').style.display='none';}
 function editStream(idx){const s=STREAMS[idx]; if(!s)return; editingStream=s.name;document.getElementById('stream-form-title').textContent='✏️ Edit: '+s.name;document.getElementById('s-name').value=s.name;document.getElementById('s-name').disabled=true;document.getElementById('s-listen').value=s.listen_port;document.getElementById('s-proto').value=s.protocol||'tcp';document.getElementById('s-uphost').value=s.upstream_host;document.getElementById('s-upport').value=s.upstream_port;document.getElementById('s-enabled').value=String(s.enabled!==false);document.getElementById('stream-form').style.display='block';document.getElementById('stream-msg').className='msg';}
 async function saveStream(){const m=document.getElementById('stream-msg');const b=new URLSearchParams({name:document.getElementById('s-name').value,listen_port:document.getElementById('s-listen').value,protocol:document.getElementById('s-proto').value,upstream_host:document.getElementById('s-uphost').value,upstream_port:document.getElementById('s-upport').value,enabled:document.getElementById('s-enabled').value});try{const r=await post('/api/streams',b);const j=await r.json();if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}m.className='msg ok';m.textContent='✅ Stream tersimpan & service stream reload.';loadStreams();setTimeout(closeStreamForm,900);}catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
-async function delStream(idx){const st=STREAMS[idx];if(!st)return;const name=st.name;if(!confirm('Hapus stream '+name+'?'))return;await post('/api/streams/delete',new URLSearchParams({name}));loadStreams();}
+async function delStream(idx){const st=STREAMS[idx];if(!st)return;const name=st.name;if(!confirm(tr('Hapus stream ','Delete stream ')+name+'?'))return;await post('/api/streams/delete',new URLSearchParams({name}));loadStreams();}
 
 // ============ AI INTEGRATION ============
 async function loadAI(){
@@ -1184,7 +1199,7 @@ async function loadRateLimits(){
   const sel=document.getElementById('rl-host');
   sel.innerHTML=RL_HOSTS.length?RL_HOSTS.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join(''):'<option value="">(belum ada proxy host)</option>';
   const t=document.getElementById('rl-tbl');
-  if(!RL_RULES.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada rate-limit rule.</td></tr>';return;}
+  if(!RL_RULES.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada rule rate-limit yang dikonfigurasi — saat ini semua host tanpa batas laju (unlimited). Klik "➕ Tambah Rule" untuk membuat, mis. /login 5 req/menit per-IP.</td></tr>';return;}
   t.innerHTML=RL_RULES.map((r,idx)=>{
     const keyInfo=r.scope!=='ip'?` (${esc(r.key_name)})`:'';
     return `<tr>
@@ -1239,7 +1254,7 @@ async function saveRl(){
     m.className='msg ok';m.style.display='block';m.textContent='✅ Rule tersimpan & WAF di-reload.';loadRateLimits();setTimeout(closeRlForm,900);
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
-async function delRl(idx){const r=RL_RULES[idx];if(!r)return;if(!confirm('Hapus rate-limit rule ini?'))return;
+async function delRl(idx){const r=RL_RULES[idx];if(!r)return;if(!confirm(tr('Hapus rate-limit rule ini?','Delete this rate-limit rule?')))return;
   const b=new URLSearchParams({rule_id:r.id});
   await post('/api/rate-limits/delete',b);
   loadRateLimits();
@@ -1250,7 +1265,7 @@ async function loadBotProtect(){
   const r=await fetch('/api/bot-protection');const cfg=await r.json();
   document.querySelectorAll('#bot-mode-toggle .opt').forEach(o=>o.classList.toggle('on',o.dataset.m===cfg.challenge_mode));
   const pill=document.getElementById('bot-mode-pill');
-  pill.textContent=cfg.challenge_mode==='block'?'🚫 Block':'📝 Log Only';
+  pill.textContent=cfg.challenge_mode==='block'?'🚫 Block':'📝 Hanya Catat';
   pill.className='pill'+(cfg.challenge_mode==='block'?' off':'');
   renderBotSection('allow',cfg.allow);
   renderBotSection('challenge',cfg.challenge);
@@ -1274,7 +1289,7 @@ async function toggleBot(el){const section=el.dataset.sec,key=el.dataset.key,ena
   const b=new URLSearchParams({section,key,enabled});
   try{
     const r=await post('/api/bot-protection/toggle',b);
-    if(!r.ok){const j=await r.json();alert('Gagal: '+(j.detail||'error'));}
+    if(!r.ok){const j=await r.json();alert(tr('Gagal: ','Failed: ')+(j.detail||'error'));}
     loadBotProtect();
   }catch(e){alert('Error: '+e.message);}
 }
@@ -1335,7 +1350,7 @@ function bindThreatButtons(scope){
   scope.querySelectorAll('[data-rule-id]').forEach(b=>b.addEventListener('click',()=>openExclusionFor(b.dataset.ruleHost,b.dataset.ruleUri,b.dataset.ruleId)));
 }
 async function quickBlock(ip){
-  if(!ip||!confirm('Blokir IP '+ip+'? IP ditambah ke alias "blocklist" (ACL mode block yang memakai alias itu langsung berlaku).'))return;
+  if(!ip||!confirm(tr('Blokir IP ','Block IP ')+ip+tr('? IP ditambah ke alias "blocklist" (ACL mode block yang memakai alias itu langsung berlaku).','? The IP is added to the "blocklist" alias (block-mode ACLs using it apply immediately).')))return;
   try{
     const r=await post('/api/aliases/quick-block',new URLSearchParams({ip}));
     const j=await r.json();
@@ -1349,7 +1364,7 @@ function openExclusionFor(host,uri,ruleId){
     if(host)document.getElementById('ex-host').value=host;
     document.getElementById('ex-path').value=path;
     document.getElementById('ex-rules').value=ruleId;
-    document.getElementById('ex-note').value='dari Threat Log';
+    document.getElementById('ex-note').value=tr('dari Threat Log','from Threat Log');
     document.getElementById('exclusions-tbl').scrollIntoView({behavior:'smooth'});
   },350);
 }
@@ -1448,7 +1463,7 @@ async function refreshAlias(idx){const a=ALIASES[idx];if(!a)return;
   loadAliases();
 }
 async function delAlias(idx){const a=ALIASES[idx];if(!a)return;
-  if(!confirm('Hapus alias '+a.name+'?'))return;
+  if(!confirm(tr('Hapus alias ','Delete alias ')+a.name+'?'))return;
   const r=await post('/api/aliases/delete',new URLSearchParams({name:a.name}));
   if(!r.ok){const j=await r.json();alert('⚠️ '+(j.detail||'Gagal'));}
   loadAliases();
@@ -1478,7 +1493,7 @@ async function saveAcl(){
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
 async function delAcl(idx){const a=ACLS[idx];if(!a)return;
-  if(!confirm('Hapus ACL '+a.host+a.path+'?'))return;
+  if(!confirm(tr('Hapus ACL ','Delete ACL ')+a.host+a.path+'?'))return;
   await post('/api/acl/delete',new URLSearchParams({id:a.id}));
   loadAliases();
 }
@@ -1568,7 +1583,7 @@ async function saveExclusion(){
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
 async function delExclusion(idx){const x=EXCLUSIONS[idx];if(!x)return;
-  if(!confirm('Hapus exclusion rule '+(x.rule_ids||[]).join(',')+' untuk '+x.host+x.path+'?'))return;
+  if(!confirm(tr('Hapus exclusion rule ','Delete exclusion rule ')+(x.rule_ids||[]).join(',')+tr(' untuk ',' for ')+x.host+x.path+'?'))return;
   await post('/api/crs-exclusions/delete',new URLSearchParams({id:x.id}));
   loadExclusions();
 }
@@ -1633,7 +1648,7 @@ async function loadProxyExtras(){
       <td>${b.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
       <td><button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delBasicAuth(${idx})">🗑️ Hapus semua user</button></td></tr>`).join('')
       :'<tr><td colspan="5" style="color:var(--mut)">Belum ada basic auth.</td></tr>';
-    const dayName=['','Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+    const dayName=(typeof curLang!=='undefined'&&curLang==='en')?['','Mon','Tue','Wed','Thu','Fri','Sat','Sun']:['','Sen','Sel','Rab','Kam','Jum','Sab','Min'];
     const st=document.getElementById('schedules-tbl');
     st.innerHTML=SCHEDULES.length?SCHEDULES.map((x,idx)=>`<tr>
       <td>${esc(x.name||x.id)}</td><td class="mono">${esc(x.host)}</td><td>${esc(x.kind)}</td>
@@ -1661,7 +1676,7 @@ async function saveBasicAuth(){
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
 async function delBasicAuth(idx){const b=BASICAUTH[idx];if(!b)return;
-  if(!confirm('Hapus semua user basic auth '+b.host+b.path+'?'))return;
+  if(!confirm(tr('Hapus semua user basic auth ','Delete all basic-auth users for ')+b.host+b.path+'?'))return;
   await post('/api/basic-auth/delete',new URLSearchParams({host:b.host,path:b.path,username:''}));
   loadProxyExtras();loadHosts();
 }
@@ -1699,7 +1714,7 @@ async function saveSchedule(){
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
 }
 async function delSchedule(idx){const x=SCHEDULES[idx];if(!x)return;
-  if(!confirm('Hapus jadwal '+(x.name||x.id)+'?'))return;
+  if(!confirm(tr('Hapus jadwal ','Delete schedule ')+(x.name||x.id)+'?'))return;
   await post('/api/schedules/delete',new URLSearchParams({id:x.id}));
   loadProxyExtras();
 }
@@ -1748,34 +1763,34 @@ function toggleTheme(){const dark=document.body.classList.toggle('dark');
 
 // ============ i18n (dictionary phrase-based, full coverage) ============
 const NAV={
-  id:{dash:'Dashboard',analytics:'Analitik Trafik',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',aliases:'Aliases & ACL',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'},
+  id:{dash:'Dashboard',analytics:'Analitik Trafik',waf:'WAF & Keamanan',engines:'Mesin Keamanan',threats:'Log Ancaman',ratelimit:'Pembatasan Rate',botprotect:'Proteksi Bot',aliases:'Aliases & ACL',proxy:'Proxy & Perutean',streams:'Stream',ai:'AI & Otomasi',integ:'Integrasi & Monitoring'},
   en:{dash:'Dashboard',analytics:'Traffic Analytics',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',aliases:'Aliases & ACL',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrations & Monitoring'}
 };
 // Peta terjemahan frasa ID -> EN untuk seluruh teks statis
 const T={
   'Utama':'Main','Keamanan':'Security','Jaringan':'Network','Kecerdasan':'Intelligence','Keluar':'Logout',
   '🖥️ CPU':'🖥️ CPU','🧠 Memori':'🧠 Memory','💾 Disk':'💾 Disk','🚨 Ancaman Diblokir':'🚨 Threats Blocked','total di log':'total in log',
-  '📈 Serangan per Kategori':'📈 Attacks by Category','🌡️ System Health':'🌡️ System Health',
+  '📈 Serangan per Kategori':'📈 Attacks by Category','🌡️ Kesehatan Sistem':'🌡️ Kesehatan Sistem',
   '🚨 Serangan Terbaru (Live Threat Feed)':'🚨 Recent Attacks (Live Threat Feed)',
-  'Waktu':'Time','Method':'Method','Kategori':'Category','Status':'Status','Pesan Rule':'Rule Message','Memuat…':'Loading…',
-  '🛡️ Engine Mode':'🛡️ Engine Mode','Atur cara kerja WAF terhadap request berbahaya.':'Configure how the WAF handles malicious requests.',
+  'Waktu':'Time','Metode':'Metode','Kategori':'Category','Status':'Status','Pesan Rule':'Rule Message','Memuat…':'Loading…',
+  '🛡️ Mode Engine':'🛡️ Mode Engine','Atur cara kerja WAF terhadap request berbahaya.':'Configure how the WAF handles malicious requests.',
   '🟢 Blocking':'🟢 Blocking','Blokir serangan (produksi)':'Block attacks (production)','🟡 Detection':'🟡 Detection',
   'Catat saja, tak blokir':'Log only, no block','🔴 Off':'🔴 Off','WAF nonaktif':'WAF disabled',
   'Anomaly Scoring Threshold (OWASP CRS) — makin kecil makin ketat':'Anomaly Scoring Threshold (OWASP CRS) — lower = stricter',
-  '💾 Simpan & Reload WAF':'💾 Save & Reload WAF','✏️ Custom Rules':'✏️ Custom Rules',
+  '💾 Simpan & Reload WAF':'💾 Save & Reload WAF','✏️ Aturan Khusus':'✏️ Aturan Khusus',
   'Aturan khusus (whitelist IP, blokir User-Agent, rate-limit). Format ModSecurity SecLang.':'Custom rules (IP whitelist, block User-Agent, rate-limit). ModSecurity SecLang format.',
-  '💾 Simpan Custom Rules & Reload':'💾 Save Custom Rules & Reload','🚨 Threat Log Lengkap':'🚨 Full Threat Log',
+  '💾 Simpan Custom Rules & Reload':'💾 Save Custom Rules & Reload','🚨 Log Ancaman Lengkap':'🚨 Full Threat Log',
   '🌐 Proxy Hosts':'🌐 Proxy Hosts','➕ Tambah Host':'➕ Add Host','Upstream':'Upstream','Aksi':'Action',
   '➕ Tambah Proxy Host':'➕ Add Proxy Host','Domain (contoh: app.teelee.my.id)':'Domain (e.g. app.teelee.my.id)',
   'Upstream / Backend (host:port)':'Upstream / Backend (host:port)','Scheme ke backend':'Backend scheme',
-  '🛡️ Proteksi WAF (Coraza/ModSecurity)':'🛡️ WAF Protection (Coraza/ModSecurity)',
+  '🛡️ Proteksi WAF (ModSecurity/CRS)':'🛡️ WAF Protection (Coraza/ModSecurity)',
   '🟢 On — Blocking (blokir serangan)':'🟢 On — Blocking (block attacks)','🟡 Detection Only (catat saja)':'🟡 Detection Only (log only)',
   '🔴 Off (tanpa WAF)':'🔴 Off (no WAF)','Opsi':'Options',
   'Custom Nginx Config (opsional — disisipkan dalam server block)':'Custom Nginx Config (optional — injected into server block)',
   '💾 Simpan & Reload':'💾 Save & Reload','Batal':'Cancel','🔒 SSL untuk':'🔒 SSL for',
   '🌐 Let\u0027s Encrypt (otomatis)':'🌐 Let\u0027s Encrypt (automatic)','Domain harus sudah mengarah ke IP server ini.':'Domain must already point to this server IP.',
   'Email (opsional, utk notifikasi kedaluwarsa)':'Email (optional, for expiry notice)','🔐 Terbitkan Sertifikat':'🔐 Issue Certificate',
-  '📤 Upload Sertifikat Sendiri':'📤 Upload Your Own Certificate','Certificate (fullchain PEM)':'Certificate (fullchain PEM)',
+  '📤 Upload Sertifikat Sendiri':'📤 Upload Your Own Certificate','Sertifikat (fullchain PEM)':'Sertifikat (fullchain PEM)',
   'Private Key (PEM)':'Private Key (PEM)','📤 Upload & Aktifkan':'📤 Upload & Enable','Tutup':'Close',
   '🤖 Integrasi Platform AI':'🤖 AI Platform Integration',
   'Sambungkan LLM untuk Log Intelligence — analisis otomatis log serangan. Pilih provider, isi kredensial, uji koneksi.':'Connect an LLM for Log Intelligence — automatic attack-log analysis. Pick a provider, enter credentials, test the connection.',
@@ -1791,17 +1806,438 @@ const T={
   'Kirim password admin ke Telegram saat setup':'Send admin password to Telegram on setup',
   '🔌 Uji Koneksi (kirim pesan tes)':'🔌 Test Connection (send test message)','🔗 Wazuh SIEM':'🔗 Wazuh SIEM',
   'Integrasi Wazuh (korelasi event SIEM) menyusul — beri tahu endpoint & kredensialnya.':'Wazuh integration (SIEM event correlation) coming soon — provide the endpoint & credentials.',
+  "📈 Analitik Trafik":"📈 Traffic Analytics",
+  "🛡️ WAF & Keamanan":"🛡️ WAF & Security",
+  "🧩 Mesin Keamanan":"🧩 Security Engines",
+  "🚨 Log Ancaman":"🚨 Threat Log",
+  "⏱️ Pembatasan Rate":"⏱️ Rate Limiting",
+  "🤖 Proteksi Bot":"🤖 Bot Protection",
+  "🌐 Proxy & Perutean":"🌐 Proxy & Routing",
+  "🔀 Stream":"🔀 Streams",
+  "🤖 AI & Otomasi":"🤖 AI & Automation",
+  "📡 Integrasi & Monitoring":"📡 Integrations & Monitoring",
+  "🧠 Memori":"🧠 Memory",
+  "🚨 Ancaman Diblokir":"🚨 Threats Blocked",
+  "total di log":"total in log",
+  "📈 Serangan per Kategori":"📈 Attacks by Category",
+  "Belum ada serangan tercatat":"No attacks recorded yet",
+  "🌡️ Kesehatan Sistem":"🌡️ System Health",
+  "Memuat…":"Loading…",
+  "📊 Tren Serangan 24 Jam Terakhir (per jam, WIB)":"📊 Attack Trend, Last 24 Hours (hourly, WIB)",
+  "Belum ada serangan 24 jam terakhir":"No attacks in the last 24 hours",
+  "🎯 Penyerang & Target Teratas":"🎯 Top Attackers & Targets",
+  "Top IP":"Top IPs",
+  "(klik untuk filter Threat Log)":"(click to filter the Threat Log)",
+  "Top URI":"Top URIs",
+  "Top Host":"Top Hosts",
+  "🚨 Serangan Terbaru (Live Threat Feed)":"🚨 Recent Attacks (Live Threat Feed)",
+  "Waktu (WIB)":"Time (WIB)",
+  "Metode":"Method",
+  "Kategori":"Category",
+  "Tingkat Bahaya":"Severity",
+  "Memori":"Memory",
+  "Disk":"Disk",
+  "Suhu CPU":"CPU Temperature",
+  "bebas":"free",
+  "Boot":"Boot",
+  "📈 Analitik Trafik Sah (access log)":"📈 Legitimate Traffic Analytics (access log)",
+  "Request, status, bytes, top talker IP & URI per proxy host dari access log nginx (rollup menit/jam/hari). Access log dirotasi otomatis oleh worker.":"Requests, status, bytes, top talker IPs & URIs per proxy host from the nginx access log (minute/hour/day rollups). The access log is rotated automatically by the worker.",
+  "Rentang":"Range",
+  "1 jam":"1 hour",
+  "24 jam":"24 hours",
+  "7 hari":"7 days",
+  "30 hari":"30 days",
+  "90 hari":"90 days",
+  "Semua host":"All hosts",
+  "🔍 Terapkan":"🔍 Apply",
+  "♻️ Ingest Log Sekarang":"♻️ Ingest Log Now",
+  "📥 Requests":"📥 Requests",
+  "💾 Bytes Terkirim":"💾 Bytes Sent",
+  "⚠️ Error 5xx":"⚠️ 5xx Errors",
+  "🚫 Error 4xx":"🚫 4xx Errors",
+  "Belum ada data access log pada rentang ini":"No access-log data in this range yet",
+  "🌐 Per Proxy Host":"🌐 By Proxy Host",
+  "Rata-rata RPS":"Average RPS",
+  "🎯 Top Talker IP (by bytes)":"🎯 Top Talker IPs (by bytes)",
+  "🔗 Top URI (by bytes, tanpa query)":"🔗 Top URIs (by bytes, no query)",
+  "🧱 Aliases (grup IP)":"🧱 Aliases (IP groups)",
+  "➕ Tambah Alias":"➕ Add Alias",
+  "Grup IP/CIDR manual atau URL-table threat feed (Spamhaus DROP, bogon) yang di-refresh berkala. Entri mendukung exclusion":"Manual IP/CIDR groups or URL-table threat feeds (Spamhaus DROP, bogon) refreshed periodically. Entries support exclusion",
+  "dan nesting":"and nesting",
+  "Nama":"Name",
+  "Tipe":"Type",
+  "Entri":"Entries",
+  "Dipakai Di":"Used In",
+  "Cek IP masuk alias / kena ACL apa":"Check which alias / ACL an IP matches",
+  "contoh: 203.0.113.66":"e.g. 203.0.113.66",
+  "🔍 Cek IP":"🔍 Check IP",
+  "Nama (huruf kecil/angka/_/-)":"Name (lowercase/numbers/_/-)",
+  "contoh: blocklist":"e.g. blocklist",
+  "Deskripsi":"Description",
+  "opsional":"optional",
+  "Manual (daftar CIDR)":"Manual (CIDR list)",
+  "Aktif":"Enabled",
+  "Preset feed":"Feed preset",
+  "— URL custom —":"— Custom URL —",
+  "Refresh tiap (jam)":"Refresh every (hours)",
+  "URL feed custom (http/https publik; kosong bila pakai preset)":"Custom feed URL (public http/https; empty if using a preset)",
+  "https://contoh.id/blocklist.txt":"https://example.com/blocklist.txt",
+  "Entri manual (satu per baris: IP/CIDR,":"Manual entries (one per line: IP/CIDR,",
+  "exclusion,":"exclusion,",
+  "nesting)":"nesting)",
+  "💾 Simpan Alias":"💾 Save Alias",
+  "🚦 IP ACL per Proxy Host/Path":"🚦 IP ACL per Proxy Host/Path",
+  "➕ Tambah ACL":"➕ Add ACL",
+  ": IP di alias ditolak, sisanya lolos.":": IPs in the alias are rejected, the rest pass.",
+  ": hanya IP di alias yang lolos (mis. panel hanya dari IP kantor). ACL path spesifik meng-override ACL host (":": only IPs in the alias pass (e.g. panel only from the office IP). A specific-path ACL overrides the host ACL (",
+  "➕ Tambah / Ubah ACL":"➕ Add / Edit ACL",
+  "Path ( / = seluruh host)":"Path ( / = whole host)",
+  "Blocklist (tolak isi alias)":"Blocklist (reject alias contents)",
+  "Allow-only (hanya isi alias)":"Allow-only (alias contents only)",
+  "🧩 CRS Rule Exclusion per Host/Path + DetectionOnly per Host":"🧩 CRS Rule Exclusions per Host/Path + DetectionOnly per Host",
+  "Nonaktifkan rule CRS tertentu untuk host/path yang false-positive (klik rule-id di Threat Log untuk mengisi form ini), dan atur mode WAF per host (DetectionOnly = learning mode, catat saja).":"Disable specific CRS rules for hosts/paths with false positives (click a rule-id in the Threat Log to fill this form), and set the WAF mode per host (DetectionOnly = learning mode, log only).",
+  "Mode WAF host":"Host WAF mode",
+  "🟡 DetectionOnly — learning":"🟡 DetectionOnly — learning",
+  "💾 Terapkan Mode":"💾 Apply Mode",
+  "Catatan":"Note",
+  "➕ Tambah Exclusion":"➕ Add Exclusion",
+  "Rule-ID CRS (pisah koma)":"CRS Rule-IDs (comma-separated)",
+  "contoh: 942100, 949110":"e.g. 942100, 949110",
+  "alasan false-positive":"false-positive reason",
+  "💾 Simpan Exclusion & Reload":"💾 Save Exclusion & Reload",
+  "Mode aktif: ModSecurity + OWASP CRS sebagai WAF utama, CrowdSec sebagai lapisan IPS/reputasi tambahan.":"Active mode: ModSecurity + OWASP CRS as the primary WAF, CrowdSec as an extra IPS/reputation layer.",
+  "WAF Utama: ModSecurity + OWASP CRS":"Primary WAF: ModSecurity + OWASP CRS",
+  "aktif":"active",
+  "Mendeteksi dan memblokir serangan HTTP per request via OWASP CRS.":"Detects and blocks HTTP attacks per request via OWASP CRS.",
+  "Proteksi Tambahan: CrowdSec":"Extra Protection: CrowdSec",
+  "Aktifkan CrowdSec":"Enable CrowdSec",
+  "Deteksi saja":"Detect only",
+  "Blokir (butuh bouncer)":"Block (needs bouncer)",
+  "Membaca log ModSecurity/nginx lalu membuat keputusan ban IP. Pemblokiran butuh bouncer.":"Reads ModSecurity/nginx logs and makes IP ban decisions. Blocking needs a bouncer.",
+  "💾 Simpan Pilihan":"💾 Save Selection",
+  "♻️ Muat Ulang CrowdSec/Bouncer":"♻️ Reload CrowdSec/Bouncer",
+  "🔴 Tampilan Langsung (SSE realtime)":"🔴 Live View (realtime SSE)",
+  "berhenti":"stopped",
+  "Semua":"All",
+  "▶️ Mulai Live":"▶️ Start Live",
+  "🧹 Bersihkan":"🧹 Clear",
+  "Rule-ID (klik = exclusion)":"Rule-ID (click = exclusion)",
+  "Klik “Mulai Live” untuk streaming event ancaman baru (maks 100 baris ditampilkan).":"Click “Start Live” to stream new threat events (max 100 rows shown).",
+  "🚨 Threat Log Lengkap":"🚨 Full Threat Log",
+  "Cari (IP / URI)":"Search (IP / URI)",
+  "contoh: 1.2.3.4 atau /wp-admin":"e.g. 1.2.3.4 or /wp-admin",
+  "Semua kategori":"All categories",
+  "contoh: 203.0.113.10":"e.g. 203.0.113.10",
+  "Rentang waktu":"Time range",
+  "Semua waktu":"All time",
+  "1 jam terakhir":"Last 1 hour",
+  "24 jam terakhir":"Last 24 hours",
+  "7 hari terakhir":"Last 7 days",
+  "30 hari terakhir":"Last 30 days",
+  "Per halaman":"Per page",
+  "Jumlah":"Count",
+  "Pesan Rule / Rule-ID":"Rule Message / Rule-ID",
+  "← Sebelumnya":"← Previous",
+  "Halaman 1":"Page 1",
+  "Berikutnya →":"Next →",
+  "🗂️ Log Audit & Rotasi":"🗂️ Audit Log & Rotation",
+  "Memuat status log…":"Loading log status…",
+  "🔄 Muat Ulang Status":"🔄 Reload Status",
+  "♻️ Rotasi Log Sekarang":"♻️ Rotate Log Now",
+  "Cari di log audit mentah (IP / URI / host / pesan)":"Search the raw audit log (IP / URI / host / message)",
+  "contoh: 203.0.113.10 atau wp-admin":"e.g. 203.0.113.10 or wp-admin",
+  "📖 Baca Log":"📖 Read Log",
+  "Detail":"Detail",
+  "Klik “Baca Log” untuk melihat event audit terakhir (teredaksi).":"Click “Read Log” to see the latest audit events (redacted).",
+  "⏱️ Rate Limiting per Host":"⏱️ Rate Limiting per Host",
+  "➕ Tambah Rule":"➕ Add Rule",
+  "Batasi laju request per scope (IP/header/cookie/API-key) untuk path tertentu di suatu host. Contoh:":"Limit request rate per scope (IP/header/cookie/API-key) for a specific path on a host. Example:",
+  "5 req/menit per-IP,":"5 req/min per IP,",
+  "100 req/detik per API-key.":"100 req/sec per API key.",
+  "➕ Tambah Rate-Limit Rule":"➕ Add Rate-Limit Rule",
+  "Path Prefix (contoh: /login, /api, / untuk semua)":"Path Prefix (e.g. /login, /api, / for all)",
+  "Scope (siapa yang dihitung)":"Scope (who is counted)",
+  "Per-IP":"Per IP",
+  "Per-Header":"Per Header",
+  "Per-Cookie":"Per Cookie",
+  "Per-API-Key":"Per API Key",
+  "Nama Header/Cookie":"Header/Cookie Name",
+  "contoh: X-API-Key atau session_id":"e.g. X-API-Key or session_id",
+  "Sumber API Key":"API Key Source",
+  "Query param":"Query param",
+  "Per":"Per",
+  "menit":"minute",
+  "detik":"second",
+  "Burst (opsional)":"Burst (optional)",
+  "auto=2x rate":"auto = 2x rate",
+  "Nodelay (tolak langsung saat burst habis, bukan antre)":"Nodelay (reject immediately when burst is exhausted, no queueing)",
+  "💡 Contoh cepat:":"💡 Quick examples:",
+  "→ path":"→ path",
+  ", scope Per-IP, 5/menit.":", scope Per IP, 5/min.",
+  ", scope Per-API-Key, 100/detik.":", scope Per API Key, 100/sec.",
+  "→ jangan buat rule (unlimited by default).":"→ do not create a rule (unlimited by default).",
+  "🤖 Mode Challenge":"🤖 Challenge Mode",
+  "Bot non-jahat (curl, python-requests, scraper generik) tanpa infra CAPTCHA — pilih perlakuannya:":"Non-malicious bots (curl, python-requests, generic scrapers) without CAPTCHA infra — choose how to treat them:",
+  "📝 Hanya Catat":"📝 Hanya Catat",
+  "Tercatat di Threat Log, tetap diteruskan (fail-open)":"Recorded in the Threat Log, still forwarded (fail-open)",
+  "🚫 Block":"🚫 Block",
+  "Ditolak 403 (lebih ketat, bisa false-positive)":"Rejected with 403 (stricter, may false-positive)",
+  "✅ Allow-list (bot resmi, tak diganggu)":"✅ Allow-list (official bots, left alone)",
+  "Verifikasi via User-Agent string saja (bisa dipalsukan) — cukup untuk niat \"jangan ganggu SEO crawler\".":"Verified by User-Agent string only (spoofable) — enough for “do not disturb SEO crawlers”.",
+  "🚫 Block-list (scanner/exploit tool)":"🚫 Block-list (scanners/exploit tools)",
+  "⚠️ Challenge-list (bot/tool netral)":"⚠️ Challenge-list (neutral bots/tools)",
+  "➕ Tambah Kategori Custom":"➕ Add Custom Category",
+  "Key (identifier, huruf/angka/underscore)":"Key (identifier, letters/numbers/underscore)",
+  "contoh: yandex":"e.g. yandex",
+  "Label":"Label",
+  "contoh: YandexBot":"e.g. YandexBot",
+  "User-Agent pattern (pisahkan koma jika lebih dari satu)":"User-Agent patterns (comma-separated if more than one)",
+  "contoh: YandexBot, Yandex":"e.g. YandexBot, Yandex",
+  "➕ Tambah & Reload WAF":"➕ Add & Reload WAF",
+  "Fitur":"Features",
+  "🛡️ Proteksi WAF (ModSecurity/CRS)":"🛡️ WAF Protection (ModSecurity/CRS)",
+  "🔴 Off — WAF disable (normal page)":"🔴 Off — WAF disabled (normal page)",
+  "Preset Header Keamanan":"Security Headers Preset",
+  "Off":"Off",
+  "Basic (nosniff, frame, referrer, permissions)":"Basic (nosniff, frame, referrer, permissions)",
+  "Strict (+ HSTS di SSL, CSP)":"Strict (+ HSTS on SSL, CSP)",
+  "SNI upstream (bila verifikasi TLS aktif)":"Upstream SNI (when TLS verification is on)",
+  "kosong = Host request":"empty = request Host",
+  "Verifikasi sertifikat TLS upstream (proxy_ssl_verify, scheme https)":"Verify upstream TLS certificate (proxy_ssl_verify, https scheme)",
+  "Upstream tambahan / load balancing (satu per baris:":"Additional upstreams / load balancing (one per line:",
+  "host:port [weight] [max_fails] [fail_timeout_detik]":"host:port [weight] [max_fails] [fail_timeout_seconds]",
+  "; kosong = upstream tunggal di atas)":"; empty = single upstream above)",
+  "# contoh:":"# example:",
+  "🔐 Basic Auth & mTLS per Host/Path":"🔐 Basic Auth & mTLS per Host/Path",
+  "Basic auth diverifikasi backend dashboard via":"Basic auth is verified by the dashboard backend via",
+  "(password hanya hash PBKDF2). mTLS: upload CA, klien wajib sertifikat (mode on) atau opsional; DN diteruskan ke upstream sebagai":"(password stored as PBKDF2 hash only). mTLS: upload a CA, clients must present a certificate (on mode) or optionally; the DN is forwarded upstream as",
+  "contoh: operator":"e.g. operator",
+  "Password (min 12 karakter)":"Password (min 12 characters)",
+  "💾 Simpan Basic Auth & Reload":"💾 Save Basic Auth & Reload",
+  "🪪 Sertifikat Klien mTLS":"🪪 Sertifikat Klien mTLS",
+  "Proxy Host (SSL harus aktif)":"Proxy Host (SSL must be enabled)",
+  "On — wajib sertifikat klien":"On — client certificate required",
+  "Optional — terima bila ada":"Optional — accept if presented",
+  "CA Certificate (PEM; kosongkan bila sudah pernah upload)":"CA Certificate (PEM; leave empty if already uploaded)",
+  "💾 Simpan mTLS & Reload":"💾 Save mTLS & Reload",
+  "🕐 Schedules (jendela waktu WIB)":"🕐 Schedules (WIB time windows)",
+  "Mode WAF / ACL / TV portal hanya berlaku pada jendela waktu tertentu (mis. DetectionOnly jam kerja, blocking penuh malam). Worker mengevaluasi tiap menit dan me-reload WAF saat transisi. Jendela boleh melewati tengah malam (22:00–06:00).":"WAF mode / ACL / TV portal apply only within a time window (e.g. DetectionOnly during work hours, full blocking at night). The worker evaluates every minute and reloads the WAF on transitions. Windows may cross midnight (22:00–06:00).",
+  "Jenis":"Kind",
+  "Nilai":"Value",
+  "Hari":"Days",
+  "Jam WIB":"Time (WIB)",
+  "Nama jadwal":"Schedule name",
+  "contoh: blocking-malam":"e.g. night-blocking",
+  "Host (* = semua; TV abaikan host)":"Host (* = all; TV ignores host)",
+  "Mode WAF":"WAF Mode",
+  "Nilai saat jendela aktif":"Value while the window is active",
+  "Hari (1=Senin … 7=Minggu, pisah koma)":"Days (1=Monday … 7=Sunday, comma-separated)",
+  "Mulai":"Start",
+  "Selesai":"End",
+  "💾 Simpan Jadwal":"💾 Save Schedule",
+  "💓 Riwayat Kesehatan & Kualitas Upstream":"💓 Upstream Health History & Quality",
+  "🔌 Probe Sekarang":"🔌 Probe Now",
+  "Probe TCP berkala (worker tiap 5 menit) per upstream: latency rata-rata/maks dan loss % 24 jam terakhir — membedakan masalah WAF vs backend.":"Periodic TCP probes (worker every 5 minutes) per upstream: average/max latency and loss % over the last 24 hours — distinguishes WAF vs backend problems.",
+  "Status Terakhir":"Last Status",
+  "Sampel":"Samples",
+  "Latency Rata-rata":"Average Latency",
+  "Latency Maks":"Max Latency",
+  "Terakhir (WIB)":"Last (WIB)",
+  "🔀 Streams":"🔀 Streams",
+  "➕ Tambah Stream":"➕ Add Stream",
+  "TCP/UDP forwarding seperti Nginx Proxy Manager Streams. Catatan: stream tidak melewati ModSecurity/WAF HTTP.":"TCP/UDP forwarding like Nginx Proxy Manager Streams. Note: streams do not pass through ModSecurity/HTTP WAF.",
+  "Listen":"Listen",
+  "Protocol":"Protocol",
+  "Forward To":"Forward To",
+  "Nonaktif":"Disabled",
+  "💾 Simpan & Reload Streams":"💾 Save & Reload Streams",
+  "mis. gemini-2.0-flash":"e.g. gemini-2.0-flash",
+  "tempel API key (kosongkan = tak berubah)":"paste API key (empty = unchanged)",
+  "token API (kosongkan = tak berubah)":"API token (empty = unchanged)",
+  "Bot untuk kirim alert serangan & password admin. Buat bot via":"Bot for sending attack alerts & the admin password. Create a bot via",
+  ", ambil token. Chat ID bisa dari":", get the token. Chat ID can come from",
+  "123456:ABC-... (kosongkan = tak berubah)":"123456:ABC-... (empty = unchanged)",
+  "mis. 8138695":"e.g. 8138695",
+  "Kirim alert serangan ke Telegram":"Send attack alerts to Telegram",
+  "Ambang alert (serangan per IP, default 5)":"Alert threshold (attacks per IP, default 5)",
+  "Cooldown alert (menit, default 15)":"Alert cooldown (minutes, default 15)",
+  "RCE / SQLi di-alert lebih cepat (≥2x dalam 10 menit), kategori lain ikut ambang di atas. Satu IP+kategori tidak di-alert ulang selama cooldown.":"RCE / SQLi alert sooner (≥2x within 10 minutes); other categories follow the threshold above. One IP+category is not re-alerted during cooldown.",
+  "🔐 Keamanan Akun Admin":"🔐 Admin Account Security",
+  "Ganti password admin (minimal 12 karakter). Sesi login lain akan dicabut. Lupa password? Reset dari host:":"Change the admin password (minimum 12 characters). Other login sessions will be revoked. Forgot the password? Reset from the host:",
+  "Password saat ini":"Current password",
+  "Password baru":"New password",
+  "🔑 Ganti Password":"🔑 Change Password",
+  "🚧 Integrasi Wazuh (korelasi event SIEM) menyusul — beri tahu endpoint & kredensialnya.":"🚧 Wazuh integration (SIEM event correlation) coming soon — provide the endpoint & credentials.",
+  "Belum ada data.":"No data yet.",
+  "Belum ada serangan tercatat. 🎉":"No attacks recorded yet. 🎉",
+  "Chart library gagal dimuat":"Chart library failed to load",
+  "Belum ada proxy host yang dikonfigurasi. Klik \"➕ Tambah Host\" untuk menambahkan domain + upstream pertama.":"No proxy hosts configured yet. Click \"➕ Add Host\" to add the first domain + upstream.",
+  "Belum ada rule rate-limit yang dikonfigurasi — saat ini semua host tanpa batas laju (unlimited). Klik \"➕ Tambah Rule\" untuk membuat, mis. /login 5 req/menit per-IP.":"No rate-limit rules configured yet — all hosts are currently unlimited. Click \"➕ Add Rule\" to create one, e.g. /login 5 req/min per IP.",
+  "Belum ada alias. Klik \"Tambah Alias\" — atau blokir IP dari Threat Log untuk membuat alias blocklist.":"No aliases yet. Click \"Add Alias\" — or block an IP from the Threat Log to create a blocklist alias.",
+  "Belum ada ACL.":"No ACLs yet.",
+  "Belum ada basic auth.":"No basic auth yet.",
+  "Belum ada data. Pastikan proxy host sudah di-render ulang (access_log ts_access) dan ada trafik masuk.":"No data yet. Make sure proxy hosts have been re-rendered (access_log ts_access) and traffic is coming in.",
+  "Belum ada exclusion aktif.":"No active exclusions yet.",
+  "Belum ada stream. Klik \"Tambah Stream\".":"No streams yet. Click \"Add Stream\".",
+  "Belum ada jadwal.":"No schedules yet.",
+  "Belum ada sampel. Klik \"Probe Sekarang\" atau tunggu worker (5 menit).":"No samples yet. Click \"Probe Now\" or wait for the worker (5 minutes).",
+  "Memuat log audit…":"Loading audit log…",
+  "Tidak ada event audit yang cocok.":"No matching audit events.",
+  "Belum ada kategori.":"No categories yet.",
+  "(belum ada proxy host)":"(no proxy hosts yet)",
+  "(buat alias dulu)":"(create an alias first)",
+  "* (semua host)":"* (all hosts)",
+  "belum dipakai":"not used yet",
+  "tidak":"no",
+  "nonaktif":"disabled",
+  "🔒 aktif":"🔒 enabled",
+  "🚫 Blokir IP":"🚫 Block IP",
+  "🔴 Kritis":"🔴 Critical",
+  "🟠 Tinggi":"🟠 High",
+  "🟡 Sedang":"🟡 Medium",
+  "⚪ Rendah":"⚪ Low",
+  "⏸️ Pause":"⏸️ Pause",
+  "live":"live",
+  "menyambung ulang…":"reconnecting…",
+  "🗑️ Hapus semua user":"🗑️ Delete all users",
+  "ACL aktif":"ACL enabled",
+  "ACL nonaktif":"ACL disabled",
+  "TV public":"TV public",
+  "TV token":"TV token",
+  "TV off":"TV off",
+  "🟢 On — Blocking":"🟢 On — Blocking",
+  "🟡 DetectionOnly":"🟡 DetectionOnly",
+  "Status WAF:":"WAF status:",
+  "Container:":"Container:",
+  "· Bouncer:":"· Bouncer:",
+  "🟢 berjalan":"🟢 running",
+  "⚪ belum terpasang / container tidak ditemukan":"⚪ not installed / container not found",
+  "⚪ status tidak diketahui":"⚪ unknown status",
+  "· CrowdSec belum diaktifkan — centang \"Aktifkan CrowdSec\" lalu Simpan Pilihan.":"· CrowdSec is not enabled yet — tick \"Enable CrowdSec\" then Save Selection.",
+  "⚠️ Gagal memuat status engine:":"⚠️ Failed to load engine status:",
+  "✅ CrowdSec berhasil dimuat ulang.":"✅ CrowdSec reloaded successfully.",
+  "tersimpan":"saved",
+  "Filter Threat Log untuk IP ini":"Filter the Threat Log for this IP",
+  "Buat CRS exclusion untuk rule ini":"Create a CRS exclusion for this rule",
+  "Fetch feed sekarang":"Fetch feed now",
+  "🌐 URL-table":"🌐 URL-table",
+  "✏️ manual":"✏️ manual",
+  "belum fetch":"not fetched yet",
+  "⏱️ Pembatasan Rate per Host":"⏱️ Rate Limiting per Host",
+  "# contoh:\nproxy_read_timeout 300s;\nadd_header X-Custom yes;":"# example:\nproxy_read_timeout 300s;\nadd_header X-Custom yes;",
+  "🛡️ Mode Engine":"🛡️ Engine Mode","✏️ Aturan Khusus":"✏️ Custom Rules","📝 Hanya Catat":"📝 Log Only",
+  "Protokol":"Protocol","Teruskan Ke":"Forward To","10.1.1.10 atau nama container":"10.1.1.10 or container-name",
+  "💓 Riwayat Kesehatan & Kualitas Upstream":"💓 Upstream Health History & Quality",
+  "🪪 Sertifikat Klien mTLS":"🪪 mTLS Client Certificate","Preset Header Keamanan":"Security Headers Preset",
+  "Sertifikat (fullchain PEM)":"Certificate (fullchain PEM)",
 };
 let curLang=localStorage.getItem('ts_lang')||'id';
 let origHTML=null;
 function setLang(l){curLang=l;localStorage.setItem('ts_lang',l);location.reload();}
+const T_PATTERNS=[
+  [/^Halaman (\d+) dari (\d+)$/,'Page $1 of $2'],
+  [/^(\S+) serangan \(+(\S+) pola unik\) tercatat persisten di SQLite\.$/,'$1 attacks ($2 unique patterns) stored persistently in SQLite.'],
+  [/^(\S+) serangan 24 jam terakhir \(([^)]+)\) · (\S+) IP unik$/,'$1 attacks in the last 24 hours ($2) · $3 unique IPs'],
+  [/^(.+) vs kemarin$/,'$1 vs yesterday'],
+  [/^Tidak ada hasil untuk filter ini\./,'No results for this filter.'],
+  [/Reset filter/,'Reset filter'],
+  [/^Gagal memuat Threat Log:/,'Failed to load Threat Log:'],
+  [/Coba lagi/,'Try again'],
+  [/^Gagal membaca log:/,'Failed to read log:'],
+  [/^📄 Audit log:/,'📄 Audit log:'],
+  [/\(rotasi otomatis > ([^)]+)\)/,'(auto-rotate > $1)'],
+  [/^🗄️ Arsip:/,'🗄️ Archives:'],
+  [/berkas \.gz \(simpan (\S+) arsip\)/,'.gz files (keep $1 archives)'],
+  [/^♻️ Rotasi terakhir:/,'♻️ Last rotation:'],
+  [/belum pernah/g,'never'],
+  [/^💾 threats\.db:/,'💾 threats.db:'],
+  [/event · retensi (\S+) hari/,'events · retention $1 days'],
+  [/^⚙️ Worker:/,'⚙️ Worker:'],
+  [/belum jalan/g,'not run yet'],
+  [/^✅ Log ter-rotate:/,'✅ Log rotated:'],
+  [/sebelum rotasi/,'before rotation'],
+  [/^⚠️ Rotasi gagal:/,'⚠️ Rotation failed:'],
+  [/^✅ Password berhasil diganti\. Sesi lain sudah dicabut\./,'✅ Password changed. Other sessions have been revoked.'],
+  [/^⚠️ Gagal mengganti password\./,'⚠️ Failed to change password.'],
+  [/^✅ Tersimpan & WAF di-reload\. Mode:/,'✅ Saved & WAF reloaded. Mode:'],
+  [/^⚠️ Tersimpan tapi reload gagal:/,'⚠️ Saved but reload failed:'],
+  [/^✅ Custom rules tersimpan & WAF di-reload\./,'✅ Custom rules saved & WAF reloaded.'],
+  [/^✅ Host tersimpan & WAF di-reload\./,'✅ Host saved & WAF reloaded.'],
+  [/^✅ Stream tersimpan & service stream reload\./,'✅ Stream saved & stream service reloaded.'],
+  [/^✅ Rule tersimpan & WAF di-reload\./,'✅ Rule saved & WAF reloaded.'],
+  [/^✅ Kategori ditambahkan & WAF di-reload\./,'✅ Category added & WAF reloaded.'],
+  [/^✅ Konfigurasi AI tersimpan\./,'✅ AI configuration saved.'],
+  [/^✅ LibreNMS tersimpan\./,'✅ LibreNMS saved.'],
+  [/^✅ Telegram tersimpan\./,'✅ Telegram saved.'],
+  [/^✅ Tersimpan\./,'✅ Saved.'],
+  [/^⏳ Menguji koneksi…/,'⏳ Testing connection…'],
+  [/^⏳ Menguji & kirim pesan tes…/,'⏳ Testing & sending test message…'],
+  [/^⏳ Menguji…/,'⏳ Testing…'],
+  [/^⏳ Meminta sertifikat Lets Encrypt… \(bisa 10-30 detik\)/,'⏳ Requesting Let\'s Encrypt certificate… (may take 10-30 seconds)'],
+  [/^⏳ Fetch feed/,'⏳ Fetching feed'],
+  [/^⏳ Probe upstream…/,'⏳ Probing upstreams…'],
+  [/^✅ Alias tersimpan\./,'✅ Alias saved.'],
+  [/Klik ♻️ untuk fetch feed pertama\./,'Click ♻️ to fetch the feed for the first time.'],
+  [/^✅ Feed/,'✅ Feed'],
+  [/entri\./,'entries.'],
+  [/^⚠️ Fetch gagal/,'⚠️ Fetch failed'],
+  [/^✅ ACL tersimpan\./,'✅ ACL saved.'],
+  [/^✅ Exclusion tersimpan\./,'✅ Exclusion saved.'],
+  [/^✅ Mode host diterapkan\./,'✅ Host mode applied.'],
+  [/^✅ Basic auth tersimpan \(hash saja\)\./,'✅ Basic auth saved (hash only).'],
+  [/^✅ mTLS tersimpan\./,'✅ mTLS saved.'],
+  [/^✅ Jadwal tersimpan \(WIB\)\./,'✅ Schedule saved (WIB).'],
+  [/^✅ Probe selesai:/,'✅ Probe finished:'],
+  [/upstream\./,'upstreams.'],
+  [/^✅ Ingest:/,'✅ Ingest:'],
+  [/baris baru,/,'new rows,'],
+  [/dilewati/,'skipped'],
+  [/log dirotasi\./,'log rotated.'],
+  [/rata-rata (.+) RPS · granularitas (.+)$/,'average $1 RPS · granularity $2'],
+  [/^📄 Access log:/,'📄 Access log:'],
+  [/belum ada/,'not present yet'],
+  [/\(rotasi > ([^,]+), simpan (\S+) arsip\)/,'(rotate > $1, keep $2 archives)'],
+  [/^♻️ Ingest terakhir:/,'♻️ Last ingest:'],
+  [/^✏️ Edit Alias:/,'✏️ Edit Alias:'],
+  [/^✏️ Edit Rule:/,'✏️ Edit Rule:'],
+  [/^✏️ Edit:/,'✏️ Edit:'],
+  [/tersimpan:/g,'saved:'],
+  [/\(kosongkan = tak berubah\)/g,'(empty = unchanged)'],
+  [/^mis\. /,'e.g. '],
+  [/^(\S+) entri$/,'$1 entries'],
+  [/^(\S+) entri ·/,'$1 entries ·'],
+  [/^Nama Header \(contoh:/,'Header Name (e.g.:'],
+  [/^Nama Cookie \(contoh:/,'Cookie Name (e.g.:'],
+  [/^Nama Header\/Param API-Key \(contoh:/,'API-Key Header/Param Name (e.g.:'],
+  [/^Nama$/,'Name'],
+  [/^Sen$/,'Mon'],[/^Sel$/,'Tue'],[/^Rab$/,'Wed'],[/^Kam$/,'Thu'],[/^Jum$/,'Fri'],[/^Sab$/,'Sat'],[/^Min$/,'Sun'],
+];
+function translateText(t){
+  if(T[t])return T[t];
+  let out=t;
+  for(const [re,rep] of T_PATTERNS)out=out.replace(re,rep);
+  return out;
+}
 function translateNode(root){
-  // translate text of leaf-ish elements & common attributes
+  if(!root||root.nodeType!==1)return;
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null);
   const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
-  nodes.forEach(n=>{const t=n.nodeValue.trim();if(t&&T[t])n.nodeValue=n.nodeValue.replace(t,T[t]);});
-  // placeholders
-  root.querySelectorAll('[placeholder]').forEach(e=>{const p=e.getAttribute('placeholder');if(T[p])e.setAttribute('placeholder',T[p]);});
+  nodes.forEach(n=>{const t=n.nodeValue.trim();if(!t)return;const tr=translateText(t);
+    if(tr!==t)n.nodeValue=n.nodeValue.replace(t,tr);});
+  root.querySelectorAll('[placeholder]').forEach(e=>{const p=e.getAttribute('placeholder');const tr=translateText(p||'');
+    if(tr&&tr!==p)e.setAttribute('placeholder',tr);});
+  root.querySelectorAll('[title]').forEach(e=>{const p=e.getAttribute('title');const tr=translateText(p||'');
+    if(tr&&tr!==p)e.setAttribute('title',tr);});
+}
+let i18nObserver=null;
+function observeI18n(){
+  if(curLang!=='en'||i18nObserver)return;
+  i18nObserver=new MutationObserver(muts=>{
+    i18nObserver.disconnect();
+    try{for(const m of muts)for(const n of m.addedNodes)translateNode(n);}finally{
+      i18nObserver.observe(document.body,{childList:true,subtree:true});}
+  });
+  i18nObserver.observe(document.body,{childList:true,subtree:true});
 }
 function applyLang(){
   // nav labels + sections
@@ -1813,7 +2249,8 @@ function applyLang(){
   Object.keys(NAV[curLang]).forEach(k=>titles[k]=NAV[curLang][k]);
   const active=document.querySelector('.nav a.active');if(active)document.getElementById('ptitle').textContent=titles[active.dataset.p];
   // full content translate (EN) or restore (ID)
-  if(curLang==='en'){ document.querySelectorAll('.page, .topbar').forEach(translateNode); }
+  document.documentElement.lang=curLang;
+  if(curLang==='en'){ document.querySelectorAll('.page, .topbar').forEach(translateNode); observeI18n(); }
   else if(origHTML!==null){ /* reload to restore ID cleanly */ }
   document.getElementById('lang-sel').value=curLang;
 }

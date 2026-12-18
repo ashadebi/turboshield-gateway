@@ -51,9 +51,9 @@ async function doLogin(){
   try{
     const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':getCookie('ts_csrf')},body:b});
     const j=await r.json();
-    if(!r.ok){err.textContent=j.detail||'Login gagal.';return;}
+    if(!r.ok){err.textContent=j.detail||(localStorage.getItem('ts_lang')==='en'?'Login failed.':'Login gagal.');return;}
     location.href='/';
-  }catch(e){err.textContent='Error jaringan: '+e.message;}
+  }catch(e){err.textContent=(localStorage.getItem('ts_lang')==='en'?'Network error: ':'Error jaringan: ')+e.message;}
 }
 document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
 </script>

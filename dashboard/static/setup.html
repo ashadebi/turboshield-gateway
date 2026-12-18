@@ -45,7 +45,7 @@ a.btn:hover{background:#2a3454}
     <span class="shield">✅</span>
     <h1 id="t-done-h">Akun Admin Dibuat</h1>
     <p class="sub" id="t-done-sub">Simpan kredensial ini baik-baik</p>
-    <div class="pw-box"><div class="lbl">Email</div><div class="val" id="d-email" style="font-size:15px;color:#e6edf3"></div></div>
+    <div class="pw-box"><div class="lbl">Email</div><div class="val" id="d-email" style="font-size:15px"></div></div>
     <div class="pw-box"><div class="lbl" id="t-pw-lbl">Password (generated)</div><div class="val" id="d-pw"></div></div>
     <div class="warn" id="t-warn">⚠️ Password ini hanya ditampilkan SEKARANG. Password juga dikirim ke Telegram admin. Salin & simpan sebelum lanjut.</div>
     <a class="btn" href="/" id="t-next">➡️ Lanjut ke Halaman Login</a>
@@ -71,17 +71,17 @@ function getCookie(n){const m=document.cookie.match(new RegExp('(?:^|; )'+n+'=([
 async function doSetup(){
   const email=document.getElementById('email').value.trim();
   const err=document.getElementById('err'); err.textContent='';
-  if(!email.includes('@')){err.textContent='Masukkan email yang valid.';return;}
+  if(!email.includes('@')){err.textContent=localStorage.getItem('ts_lang')==='en'?'Enter a valid email.':'Masukkan email yang valid.';return;}
   const b=new URLSearchParams({email});
   try{
     const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':getCookie('ts_csrf')},body:b});
     const j=await r.json();
-    if(!r.ok){err.textContent=j.detail||'Gagal setup.';return;}
+    if(!r.ok){err.textContent=j.detail||(localStorage.getItem('ts_lang')==='en'?'Setup failed.':'Gagal setup.');return;}
     document.getElementById('d-email').textContent=j.email;
     document.getElementById('d-pw').textContent=j.password;
     document.getElementById('form-view').style.display='none';
     document.getElementById('done-view').style.display='block';
-  }catch(e){err.textContent='Error jaringan: '+e.message;}
+  }catch(e){err.textContent=(localStorage.getItem('ts_lang')==='en'?'Network error: ':'Error jaringan: ')+e.message;}
 }
 document.getElementById('email').addEventListener('keydown',e=>{if(e.key==='Enter')doSetup();});
 </script>
