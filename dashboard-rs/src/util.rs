@@ -277,6 +277,37 @@ pub fn write_text(path: &Path, txt: &str, mode: u32) {
     }
 }
 
+
+/// Tulis in-place untuk file config yang di-bind-mount sebagai FILE
+/// tunggal ke container ts-waf (ratelimit-zones.conf, managed/custom/
+/// bot rule). Atomic rename di write_text mengganti inode host,
+/// sedangkan container tetap memegang inode lama — config baru tidak
+/// pernah terlihat nginx (terbukti validasi vsaas 18 Des 2026:
+/// log_format ts_access tidak sampai, host baru ditolak nginx -t).
+/// In-place truncate mempertahankan inode. Symlink tetap tidak
+/// diikuti (O_NOFOLLOW); file baru dibuat 0600 lalu chmod ke mode.
+pub fn write_text_bind_mount(path: &Path, txt: &str, mode: u32) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+        // O_NOFOLLOW (Linux): tolak symlink, jangan ikuti ke target lain.
+        opts.custom_flags(0o400000);
+    }
+    if let Ok(mut fh) = opts.open(path) {
+        let _ = fh.write_all(txt.as_bytes());
+        let _ = fh.sync_all();
+        drop(fh);
+        chmod(path, mode);
+    }
+}
+
 pub fn chmod(path: &Path, mode: u32) {
     #[cfg(unix)]
     {
@@ -590,6 +621,38 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(cfg.cred_file()).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bind_mount_write_preserves_inode_and_rejects_symlink() {
+        let dir = std::env::temp_dir().join(format!("ts-test-{}", token_hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("zones.conf");
+        std::fs::write(&path, "old\n").unwrap();
+        #[cfg(unix)]
+        let inode_before = {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(&path).unwrap().ino()
+        };
+        write_text_bind_mount(&path, "new-content\n", 0o644);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new-content\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode_before);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o644
+            );
+            // symlink tidak diikuti: target tidak berubah
+            let target = dir.join("target.conf");
+            std::fs::write(&target, "target\n").unwrap();
+            let link = dir.join("link.conf");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            write_text_bind_mount(&link, "evil\n", 0o644);
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "target\n");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

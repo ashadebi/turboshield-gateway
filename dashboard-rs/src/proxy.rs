@@ -291,13 +291,22 @@ impl Proxy {
         let _ = std::fs::create_dir_all(self.proxy_dir());
         let conf = self.render_host_conf(h);
         // Conf berisi token auth_request basic-auth tidak boleh
-        // world-readable; master nginx (root) tetap bisa membaca.
-        let mode = if conf.contains("X-TS-Auth-Token") {
-            0o600
+        // world-readable. Master nginx image CRS berjalan sebagai
+        // user nginx (uid/gid 101), BUKAN root — mode 0600 milik root
+        // membuat nginx -t gagal "Permission denied" (terbukti
+        // validasi vsaas 18 Des 2026). Jadi 0640 + group nginx
+        // (TS_NGINX_GID, default 101); chown best-effort.
+        if conf.contains("X-TS-Auth-Token") {
+            write_text(&path, &conf, 0o640);
+            let gid: u32 = std::env::var("TS_NGINX_GID")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(101);
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::chown(&path, None, Some(gid));
         } else {
-            0o644
-        };
-        write_text(&path, &conf, mode);
+            write_text(&path, &conf, 0o644);
+        }
     }
 
     pub fn remove_host_conf(&self, domain: &str) {
@@ -467,7 +476,7 @@ impl Proxy {
                 r["unit"].as_str().unwrap_or("s")
             );
         }
-        write_text(&self.zones_file(), &lines, 0o644);
+        write_text_bind_mount(&self.zones_file(), &lines, 0o644);
     }
 
     /// Direktif ACL untuk host+path tertentu (kosong bila tidak ada /
@@ -653,7 +662,7 @@ impl Proxy {
             }
         }
         lines += "SecMarker \"TS_BOT_END\"\n";
-        write_text(&self.bot_rule(), &lines, 0o644);
+        write_text_bind_mount(&self.bot_rule(), &lines, 0o644);
     }
 
     // ---------------- Streams ----------------

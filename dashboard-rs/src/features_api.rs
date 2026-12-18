@@ -59,7 +59,14 @@ pub fn restore_files(snap: &Snapshot) {
     for (path, content) in snap {
         match content {
             Some(bytes) => {
-                let mode = if path
+                // Conf proxy-host bertoken basic-auth: 0640 + group
+                // nginx (master CRS uid/gid 101), sama seperti
+                // write_host_conf; selain itu token world-readable
+                // sesudah rollback.
+                let has_token = String::from_utf8_lossy(bytes).contains("X-TS-Auth-Token");
+                let mode = if has_token {
+                    0o640
+                } else if path
                     .file_name()
                     .map(|n| n.to_string_lossy().ends_with(".json"))
                     .unwrap_or(false)
@@ -68,7 +75,32 @@ pub fn restore_files(snap: &Snapshot) {
                 } else {
                     0o644
                 };
-                write_text(path, &String::from_utf8_lossy(bytes), mode);
+                // File config single-file bind mount ke ts-waf wajib
+                // in-place; rename memutus mount (lihat util).
+                let fname = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                if [
+                    "ratelimit-zones.conf",
+                    "aaa-turboshield-managed.conf",
+                    "turboshield-custom.conf",
+                    "bot-protection.conf",
+                ]
+                .contains(&fname.as_str())
+                {
+                    write_text_bind_mount(path, &String::from_utf8_lossy(bytes), mode);
+                } else {
+                    write_text(path, &String::from_utf8_lossy(bytes), mode);
+                }
+                if has_token {
+                    let gid: u32 = std::env::var("TS_NGINX_GID")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(101);
+                    #[cfg(unix)]
+                    let _ = std::os::unix::fs::chown(path, None, Some(gid));
+                }
             }
             None => {
                 let _ = std::fs::remove_file(path);
