@@ -574,10 +574,30 @@ body.help-open .main{margin-right:320px}
         </div>
         <div style="border:1px solid var(--line);border-radius:10px;padding:16px">
           <h4 style="font-size:14px;margin-bottom:8px">📤 Upload Sertifikat Sendiri</h4>
-          <label>Sertifikat (fullchain PEM)</label>
-          <textarea id="up-cert" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-          <label>Private Key (PEM)</label>
-          <textarea id="up-key" rows="4" class="mono" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+          <label>Mode Upload</label>
+          <select id="ssl-mode" onchange="sslModeChange()">
+            <option value="separate">Cert + Private Key terpisah</option>
+            <option value="pem">Bundle PEM satu file (fullchain + key)</option>
+            <option value="pfx">Bundle PKCS#12 (.pfx / .p12)</option>
+          </select>
+          <div id="ssl-separate">
+            <label>Sertifikat (fullchain PEM)</label>
+            <textarea id="up-cert" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+            <label>Private Key (PEM)</label>
+            <textarea id="up-key" rows="4" class="mono" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+          </div>
+          <div id="ssl-bundle-pem" style="display:none">
+            <label>File Bundle PEM (.pem / .crt berisi fullchain + private key)</label>
+            <input type="file" id="bundle-pem-file" accept=".pem,.crt,.cer,.txt"/>
+            <label>atau tempel isi bundle PEM</label>
+            <textarea id="bundle-pem-text" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE----- ... -----BEGIN PRIVATE KEY-----"></textarea>
+          </div>
+          <div id="ssl-bundle-pfx" style="display:none">
+            <label>File Bundle PKCS#12 (.pfx / .p12)</label>
+            <input type="file" id="bundle-pfx-file" accept=".pfx,.p12"/>
+            <label>Password Bundle</label>
+            <input type="password" id="bundle-pfx-pass" autocomplete="off" placeholder="password .pfx"/>
+          </div>
           <button class="save" onclick="uploadCert()">📤 Upload &amp; Aktifkan</button>
         </div>
       </div>
@@ -1141,12 +1161,44 @@ async function reqLE(){const domain=document.getElementById('ssl-panel').dataset
     m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
+function sslModeChange(){const mode=document.getElementById('ssl-mode').value;
+  document.getElementById('ssl-separate').style.display=mode==='separate'?'block':'none';
+  document.getElementById('ssl-bundle-pem').style.display=mode==='pem'?'block':'none';
+  document.getElementById('ssl-bundle-pfx').style.display=mode==='pfx'?'block':'none';}
+function fileB64(input){return new Promise((res,rej)=>{const f=input.files&&input.files[0];
+  if(!f){res('');return;}
+  if(f.size>262144){rej(new Error('File bundle terlalu besar (maks 256 KB)'));return;}
+  const r=new FileReader();
+  r.onload=()=>{const s=String(r.result);res(s.slice(s.indexOf(',')+1));};
+  r.onerror=()=>rej(new Error('Gagal membaca file bundle'));
+  r.readAsDataURL(f);});}
 async function uploadCert(){const domain=document.getElementById('ssl-panel').dataset.domain;const m=document.getElementById('ssl-msg');
-  const b=new URLSearchParams({domain,cert_pem:document.getElementById('up-cert').value,key_pem:document.getElementById('up-key').value});
-  try{const r=await post('/api/proxy-hosts/ssl-upload',b);
+  const mode=document.getElementById('ssl-mode').value;
+  m.className='msg';m.style.display='block';m.textContent='⏳ Mengunggah sertifikat…';
+  try{
+    let url,b;
+    if(mode==='separate'){
+      url='/api/proxy-hosts/ssl-upload';
+      b=new URLSearchParams({domain,cert_pem:document.getElementById('up-cert').value,key_pem:document.getElementById('up-key').value});
+    }else{
+      url='/api/proxy-hosts/ssl-upload-bundle';
+      let bundle_b64='';
+      if(mode==='pem'){
+        bundle_b64=await fileB64(document.getElementById('bundle-pem-file'));
+        if(!bundle_b64){const t=document.getElementById('bundle-pem-text').value.trim();
+          if(t)bundle_b64=btoa(unescape(encodeURIComponent(t)));}
+      }else{
+        bundle_b64=await fileB64(document.getElementById('bundle-pfx-file'));
+      }
+      if(!bundle_b64){m.className='msg err';m.textContent='⚠️ Pilih file bundle dulu (atau tempel isi bundle PEM).';return;}
+      b=new URLSearchParams({domain,mode,bundle_b64,pfx_password:document.getElementById('bundle-pfx-pass').value});
+    }
+    const r=await post(url,b);
     const j=await r.json();
     if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
+    m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');
+    document.getElementById('bundle-pfx-pass').value='';
+    loadHosts();
   }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
 }
 
@@ -1817,7 +1869,14 @@ const T={
   '💾 Simpan & Reload':'💾 Save & Reload','Batal':'Cancel','🔒 SSL untuk':'🔒 SSL for',
   '🌐 Let\u0027s Encrypt (otomatis)':'🌐 Let\u0027s Encrypt (automatic)','Domain harus sudah mengarah ke IP server ini.':'Domain must already point to this server IP.',
   'Email (opsional, utk notifikasi kedaluwarsa)':'Email (optional, for expiry notice)','🔐 Terbitkan Sertifikat':'🔐 Issue Certificate',
-  '📤 Upload Sertifikat Sendiri':'📤 Upload Your Own Certificate','Sertifikat (fullchain PEM)':'Sertifikat (fullchain PEM)',
+  '📤 Upload Sertifikat Sendiri':'📤 Upload Your Own Certificate',
+  'Mode Upload':'Upload Mode','Cert + Private Key terpisah':'Separate Cert + Private Key',
+  'Bundle PEM satu file (fullchain + key)':'Single-file PEM bundle (fullchain + key)',
+  'Bundle PKCS#12 (.pfx / .p12)':'PKCS#12 bundle (.pfx / .p12)',
+  'File Bundle PEM (.pem / .crt berisi fullchain + private key)':'PEM bundle file (.pem / .crt containing fullchain + private key)',
+  'atau tempel isi bundle PEM':'or paste the PEM bundle contents',
+  'File Bundle PKCS#12 (.pfx / .p12)':'PKCS#12 bundle file (.pfx / .p12)',
+  'Password Bundle':'Bundle Password','Private Key (PEM)':'Private Key (PEM)','Sertifikat (fullchain PEM)':'Sertifikat (fullchain PEM)',
   'Private Key (PEM)':'Private Key (PEM)','📤 Upload & Aktifkan':'📤 Upload & Enable','Tutup':'Close',
   '🤖 Integrasi Platform AI':'🤖 AI Platform Integration',
   'Sambungkan LLM untuk Log Intelligence — analisis otomatis log serangan. Pilih provider, isi kredensial, uji koneksi.':'Connect an LLM for Log Intelligence — automatic attack-log analysis. Pick a provider, enter credentials, test the connection.',
@@ -2201,6 +2260,8 @@ const T_PATTERNS=[
   [/^⏳ Menguji & kirim pesan tes…/,'⏳ Testing & sending test message…'],
   [/^⏳ Menguji…/,'⏳ Testing…'],
   [/^⏳ Meminta sertifikat Lets Encrypt… \(bisa 10-30 detik\)/,'⏳ Requesting Let\'s Encrypt certificate… (may take 10-30 seconds)'],
+  [/^⏳ Mengunggah sertifikat…/,'⏳ Uploading certificate…'],
+  [/^⚠️ Pilih file bundle dulu \(atau tempel isi bundle PEM\)\./,'⚠️ Choose a bundle file first (or paste the PEM bundle contents).'],
   [/^⏳ Fetch feed/,'⏳ Fetching feed'],
   [/^⏳ Probe upstream…/,'⏳ Probing upstreams…'],
   [/^✅ Alias tersimpan\./,'✅ Alias saved.'],
@@ -2369,7 +2430,7 @@ items:[
 ['Upstream tambahan (load balancing)','Extra upstreams (load balancing)','Satu per baris: host:port [weight] [max_fails] [fail_timeout_detik]. Contoh: 10.1.1.63:8080 2 = bobot dua kali. Kosong = upstream tunggal.','One per line: host:port [weight] [max_fails] [fail_timeout_seconds]. E.g. 10.1.1.63:8080 2 = double weight. Empty = single upstream.'],
 ['Verifikasi TLS upstream & SNI','Upstream TLS verification & SNI','Aktifkan untuk scheme https agar sertifikat backend diverifikasi (anti MITM ke backend). Isi SNI bila nama sertifikat backend berbeda dari host upstream.','Enable for https scheme so the backend certificate is verified (anti-MITM to backend). Set SNI if the backend certificate name differs from the upstream host.'],
 ['Custom Nginx Config','Custom Nginx Config','Disisipkan dalam server block. Salah sintaks = simpan ditolak, config lama dipertahankan. Jangan duplikasi directive yang sudah dibuat form.','Inserted into the server block. A syntax error rejects the save and keeps the old config. Do not duplicate directives the form already creates.'],
-['SSL: Terbitkan / Upload','SSL: Issue / Upload','Terbitkan = Let Encrypt otomatis (domain harus mengarah ke WAF ini). Upload = tempel fullchain PEM + private key PEM dari CA lain. Email untuk notifikasi kedaluwarsa.','Issue = automatic Let Encrypt (domain must point to this WAF). Upload = paste fullchain PEM + private key PEM from another CA. Email is for expiry notices.'],
+['SSL: Terbitkan / Upload / Bundle','SSL: Issue / Upload / Bundle','Terbitkan = Let Encrypt otomatis (domain harus mengarah ke WAF ini). Upload ada 3 mode: (1) Cert + Private Key terpisah — tempel fullchain PEM dan private key PEM; (2) Bundle PEM satu file berisi fullchain + private key sekaligus (pilih file .pem/.crt atau tempel isinya); (3) Bundle PKCS#12 (.pfx/.p12) + password bundle. Fullchain = sertifikat domain + intermediate/chain dari CA (bukan cert domain saja) — tanpa chain sebagian klien gagal validasi. Membuat bundle PEM: cat fullchain.pem privkey.pem > bundle.pem. Membuat .pfx: openssl pkcs12 -export -out bundle.pfx -inkey privkey.pem -in fullchain.pem. Key harus cocok dengan sertifikat; SAN/kedaluwarsa yang tidak cocok ditampilkan sebagai peringatan. Password .pfx tidak disimpan.','Issue = automatic Let Encrypt (domain must point to this WAF). Upload has 3 modes: (1) Separate Cert + Private Key — paste fullchain PEM and private key PEM; (2) Single-file PEM bundle containing fullchain + private key together (pick a .pem/.crt file or paste its contents); (3) PKCS#12 bundle (.pfx/.p12) + bundle password. Fullchain = domain certificate + intermediate/chain from the CA (not the domain cert alone) — without the chain some clients fail validation. Make a PEM bundle: cat fullchain.pem privkey.pem > bundle.pem. Make a .pfx: openssl pkcs12 -export -out bundle.pfx -inkey privkey.pem -in fullchain.pem. The key must match the certificate; SAN/expiry mismatches are shown as warnings. The .pfx password is never stored.','ssl-mode,up-cert,up-key,bundle-pem-file,bundle-pem-text,bundle-pfx-file,bundle-pfx-pass'],
 ['Basic Auth per Host/Path','Basic Auth per Host/Path','Host, Path, Username, Password min 12 karakter (disimpan ter-hash). Cocok melindungi /admin. Pengguna akan diminta login browser.','Host, Path, Username, Password min 12 characters (stored hashed). Good for protecting /admin. Users get a browser login prompt.','ba-host,ba-path,ba-user,ba-pass'],
 ['mTLS per Host/Path','mTLS per Host/Path','Host harus SSL aktif. Upload CA Certificate PEM; hanya klien bersertifikat dari CA itu yang lolos. Mode menentukan wajib/opsional.','Host must have SSL active. Upload the CA Certificate PEM; only clients with certificates from that CA pass. Mode sets required/optional.','mtls-host,mtls-mode,mtls-ca'],
 ['Schedules (WIB)','Schedules (WIB)','Nama, Host (* = semua), Jenis (Mode WAF/ACL/TV), nilai saat jendela aktif, Hari 1=Senin..7=Minggu pisah koma, Mulai-Selesai (boleh lewat tengah malam 22:00-06:00).','Name, Host (* = all), Kind (WAF mode/ACL/TV), value during the window, Days 1=Mon..7=Sun comma-separated, Start-End (may cross midnight 22:00-06:00).','sch-host,sch-kind,sch-days,sch-start,sch-end'],

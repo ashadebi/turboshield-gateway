@@ -424,6 +424,105 @@ impl Proxy {
         (true, "Sertifikat berhasil diunggah.".to_string())
     }
 
+
+    /// Siapkan bundle SSL (PEM satu file / PKCS#12) menjadi fullchain+key
+    /// tervalidasi. Tidak menulis apa pun ke disk certs; pemanggil yang
+    /// memasang + rollback. Password PFX hanya lewat stdin openssl,
+    /// tidak disimpan/dilog; file temp PFX 0600 dan selalu dihapus.
+    pub fn prepare_ssl_bundle(
+        &self,
+        domain: &str,
+        mode: &str,
+        bundle_b64: &str,
+        password: &str,
+    ) -> Result<(String, String, Vec<String>), String> {
+        use base64::Engine;
+        if bundle_b64.len() > 400_000 {
+            return Err("Bundle terlalu besar (maks ~256 KB).".to_string());
+        }
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(bundle_b64.trim())
+            .map_err(|_| "Bundle tidak valid (base64 rusak).".to_string())?;
+        if raw.len() > 256 * 1024 {
+            return Err("Bundle terlalu besar (maks 256 KB).".to_string());
+        }
+        if raw.is_empty() {
+            return Err("Bundle kosong.".to_string());
+        }
+        let pem_text = match mode {
+            "pem" => String::from_utf8(raw)
+                .map_err(|_| "Bundle PEM harus berupa teks PEM.".to_string())?,
+            "pfx" => self.pfx_to_pem(&raw, password)?,
+            _ => return Err("Mode bundle tidak dikenal.".to_string()),
+        };
+        let (certs, key) = split_pem_bundle(&pem_text)?;
+        validate_bundle(domain, certs, &key)
+    }
+
+    fn pfx_to_pem(&self, raw: &[u8], password: &str) -> Result<String, String> {
+        use std::io::Write;
+        let tmp = self
+            .cfg
+            .data_dir
+            .join(format!(".pfx-tmp-{}", token_hex(8)));
+        let write_tmp = (|| -> std::io::Result<()> {
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(&tmp)?;
+            f.write_all(raw)
+        })();
+        if write_tmp.is_err() {
+            return Err("Gagal menyiapkan file bundle sementara.".to_string());
+        }
+        let out = run_openssl(
+            &[
+                "pkcs12",
+                "-in",
+                tmp.to_string_lossy().as_ref(),
+                "-nodes",
+                "-passin",
+                "stdin",
+            ],
+            format!("{password}\n").as_bytes(),
+        );
+        let _ = std::fs::remove_file(&tmp);
+        out.map_err(|_| {
+            "Bundle PKCS#12 tidak bisa dibuka — password salah atau format .pfx/.p12 tidak valid."
+                .to_string()
+        })
+    }
+
+    /// Snapshot fullchain/privkey existing untuk rollback instalasi cert.
+    pub fn cert_snapshot(&self, domain: &str) -> (Option<String>, Option<String>) {
+        let dest = self.certs_dir().join(slug(domain));
+        (
+            std::fs::read_to_string(dest.join("fullchain.pem")).ok(),
+            std::fs::read_to_string(dest.join("privkey.pem")).ok(),
+        )
+    }
+
+    pub fn cert_restore(&self, domain: &str, snap: &(Option<String>, Option<String>)) {
+        let dest = self.certs_dir().join(slug(domain));
+        let _ = std::fs::create_dir_all(&dest);
+        match &snap.0 {
+            Some(c) => write_text(&dest.join("fullchain.pem"), c, 0o644),
+            None => {
+                let _ = std::fs::remove_file(dest.join("fullchain.pem"));
+            }
+        }
+        match &snap.1 {
+            Some(k) => write_text(&dest.join("privkey.pem"), k, 0o600),
+            None => {
+                let _ = std::fs::remove_file(dest.join("privkey.pem"));
+            }
+        }
+    }
+
     pub fn cert_info(&self, domain: &str) -> Value {
         let fc = self.certs_dir().join(slug(domain)).join("fullchain.pem");
         if !fc.exists() {
@@ -1206,9 +1305,305 @@ pub async fn test_ai_connection(
 }
 
 
+
+// ---------------- SSL bundle (PEM satu file / PKCS#12) ----------------
+
+/// Pisahkan blok PEM. Teks di luar blok (mis. Bag Attributes dari output
+/// openssl pkcs12) diabaikan; label tak dikenal juga diabaikan kecuali
+/// private key terenkripsi yang ditolak eksplisit.
+pub fn parse_pem_blocks(text: &str) -> Vec<(String, String)> {
+    let mut blocks = Vec::new();
+    let mut cur: Option<(String, String)> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("-----BEGIN ") {
+            if let Some(label) = rest.strip_suffix("-----") {
+                cur = Some((label.trim().to_string(), format!("{t}\n")));
+                continue;
+            }
+        }
+        if let Some((label, body)) = &mut cur {
+            body.push_str(t);
+            body.push('\n');
+            if t == format!("-----END {label}-----") {
+                blocks.push(cur.take().unwrap());
+            }
+        }
+    }
+    blocks
+}
+
+/// Bundle harus berisi tepat 1 private key + minimal 1 sertifikat.
+pub fn split_pem_bundle(text: &str) -> Result<(Vec<String>, String), String> {
+    let mut certs = Vec::new();
+    let mut keys = Vec::new();
+    for (label, block) in parse_pem_blocks(text) {
+        match label.as_str() {
+            "CERTIFICATE" => certs.push(block),
+            "PRIVATE KEY" | "RSA PRIVATE KEY" | "EC PRIVATE KEY" => keys.push(block),
+            "ENCRYPTED PRIVATE KEY" => {
+                return Err(
+                    "Private key di bundle terenkripsi — dekripsi dulu atau pakai bundle PKCS#12 berpassword."
+                        .to_string(),
+                )
+            }
+            _ => {}
+        }
+    }
+    if certs.is_empty() {
+        return Err("Bundle tidak berisi sertifikat (BEGIN CERTIFICATE).".to_string());
+    }
+    if certs.len() > 10 {
+        return Err("Bundle berisi terlalu banyak sertifikat (maks 10).".to_string());
+    }
+    if keys.is_empty() {
+        return Err("Bundle tidak berisi private key.".to_string());
+    }
+    if keys.len() > 1 {
+        return Err(format!(
+            "Bundle ambigu: berisi {} private key, harus tepat 1.",
+            keys.len()
+        ));
+    }
+    Ok((certs, keys.remove(0)))
+}
+
+/// Jalankan openssl tanpa shell; input lewat stdin. Output stdout saja —
+/// stderr tidak diteruskan mentah ke user (bisa memuat path/password hint).
+fn run_openssl(args: &[&str], input: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    let mut child = std::process::Command::new("openssl")
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| "openssl tidak tersedia di server dashboard.".to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|_| "openssl gagal dijalankan.".to_string())?;
+    if !out.status.success() {
+        return Err("openssl menolak input.".to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn cert_pubkey(cert_pem: &str) -> Result<String, String> {
+    run_openssl(&["x509", "-pubkey", "-noout"], cert_pem.as_bytes())
+        .map(|s| s.trim().to_string())
+        .map_err(|_| "Sertifikat di bundle tidak valid (gagal parse X.509).".to_string())
+}
+
+fn key_pubkey(key_pem: &str) -> Result<String, String> {
+    run_openssl(&["pkey", "-pubout"], key_pem.as_bytes())
+        .map(|s| s.trim().to_string())
+        .map_err(|_| "Private key di bundle tidak valid (gagal parse).".to_string())
+}
+
+fn parse_openssl_date(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let norm = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    chrono::DateTime::parse_from_str(&norm, "%b %d %H:%M:%S %Y %Z")
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc))
+}
+
+/// Nama DNS dari SAN + CN leaf cert.
+fn cert_dns_names(cert_pem: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(out) = run_openssl(
+        &["x509", "-noout", "-ext", "subjectAltName"],
+        cert_pem.as_bytes(),
+    ) {
+        for part in out.split(',') {
+            if let Some(dns) = part.trim().strip_prefix("DNS:") {
+                names.push(dns.trim().to_lowercase());
+            }
+        }
+    }
+    if let Ok(out) = run_openssl(
+        &["x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+        cert_pem.as_bytes(),
+    ) {
+        for part in out.trim().trim_start_matches("subject=").split(',') {
+            if let Some(cn) = part.trim().strip_prefix("CN=") {
+                names.push(cn.trim().to_lowercase());
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn dns_matches(pattern: &str, domain: &str) -> bool {
+    if pattern == domain {
+        return true;
+    }
+    if let Some(suffix) = pattern.strip_prefix("*.") {
+        if let Some((label, rest)) = domain.split_once('.') {
+            return !label.is_empty() && rest == suffix;
+        }
+    }
+    false
+}
+
+/// Validasi bundle: key harus cocok dengan salah satu cert (leaf),
+/// leaf ditaruh pertama, expiry/SAN jadi peringatan eksplisit.
+pub fn validate_bundle(
+    domain: &str,
+    certs: Vec<String>,
+    key: &str,
+) -> Result<(String, String, Vec<String>), String> {
+    let kpub = key_pubkey(key)?;
+    let mut leaf_idx: Option<usize> = None;
+    for (i, c) in certs.iter().enumerate() {
+        if cert_pubkey(c)? == kpub {
+            if leaf_idx.is_some() {
+                return Err(
+                    "Bundle ambigu: lebih dari satu sertifikat cocok dengan private key."
+                        .to_string(),
+                );
+            }
+            leaf_idx = Some(i);
+        }
+    }
+    let leaf_idx = leaf_idx.ok_or_else(|| {
+        "Private key tidak cocok dengan sertifikat mana pun di bundle.".to_string()
+    })?;
+    let leaf = certs[leaf_idx].clone();
+    let mut ordered = vec![leaf.clone()];
+    for (i, c) in certs.iter().enumerate() {
+        if i != leaf_idx {
+            ordered.push(c.clone());
+        }
+    }
+    let mut warnings = Vec::new();
+    let now = chrono::Utc::now();
+    if let Ok(out) = run_openssl(
+        &["x509", "-noout", "-startdate", "-enddate"],
+        leaf.as_bytes(),
+    ) {
+        for line in out.lines() {
+            if let Some(v) = line.strip_prefix("notAfter=") {
+                if let Some(end) = parse_openssl_date(v) {
+                    if end < now {
+                        warnings.push(format!(
+                            "PERINGATAN: sertifikat sudah kedaluwarsa pada {}.",
+                            end.format("%d %b %Y")
+                        ));
+                    }
+                }
+            }
+            if let Some(v) = line.strip_prefix("notBefore=") {
+                if let Some(start) = parse_openssl_date(v) {
+                    if start > now {
+                        warnings.push(format!(
+                            "PERINGATAN: sertifikat belum berlaku (mulai {}).",
+                            start.format("%d %b %Y")
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let names = cert_dns_names(&leaf);
+    if !names.iter().any(|n| dns_matches(n, domain)) {
+        warnings.push(format!(
+            "PERINGATAN: sertifikat untuk [{}], tidak mencakup domain {}. Browser akan menolak.",
+            if names.is_empty() {
+                "tanpa SAN/CN".to_string()
+            } else {
+                names.join(", ")
+            },
+            domain
+        ));
+    }
+    if ordered.len() == 1 {
+        warnings.push(
+            "Catatan: bundle hanya berisi 1 sertifikat tanpa chain/intermediate — sebagian klien bisa gagal validasi. Gunakan fullchain bila ada."
+                .to_string(),
+        );
+    }
+    let fullchain = ordered.concat();
+    let key_out = if key.ends_with('\n') {
+        key.to_string()
+    } else {
+        format!("{key}\n")
+    };
+    Ok((fullchain, key_out, warnings))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundle_split_rules() {
+        let cert = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        let key = "-----BEGIN PRIVATE KEY-----\nBBBB\n-----END PRIVATE KEY-----\n";
+        let (certs, k) = split_pem_bundle(&format!("Bag Attributes\n{cert}{key}")).unwrap();
+        assert_eq!(certs.len(), 1);
+        assert!(k.contains("PRIVATE KEY"));
+        // dua key = ambigu
+        assert!(split_pem_bundle(&format!("{cert}{key}{key}")).is_err());
+        // tanpa key / tanpa cert
+        assert!(split_pem_bundle(cert).is_err());
+        assert!(split_pem_bundle(key).is_err());
+        // key terenkripsi ditolak eksplisit
+        let enc = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nCCCC\n-----END ENCRYPTED PRIVATE KEY-----\n";
+        assert!(split_pem_bundle(&format!("{cert}{enc}")).is_err());
+        // sampah total
+        assert!(split_pem_bundle("bukan pem sama sekali").is_err());
+    }
+
+    #[test]
+    fn bundle_validate_key_match_and_san() {
+        // Generate cert uji via openssl; skip bila tidak tersedia.
+        let dir = std::env::temp_dir().join(format!("ts-bundle-test-{}", token_hex(4)));
+        let _ = std::fs::create_dir_all(&dir);
+        let key = dir.join("k.pem");
+        let crt = dir.join("c.pem");
+        let ok = std::process::Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", key.to_str().unwrap(),
+                "-out", crt.to_str().unwrap(),
+                "-days", "30", "-subj", "/CN=uji.example.test",
+                "-addext", "subjectAltName=DNS:uji.example.test,DNS:*.example.test",
+            ])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        let cert_pem = std::fs::read_to_string(&crt).unwrap();
+        let key_pem = std::fs::read_to_string(&key).unwrap();
+        let (certs, k) = split_pem_bundle(&format!("{key_pem}{cert_pem}")).unwrap();
+        let (fullchain, _, warnings) =
+            validate_bundle("uji.example.test", certs.clone(), &k).unwrap();
+        assert!(fullchain.contains("BEGIN CERTIFICATE"));
+        // hanya catatan chain tunggal, tanpa peringatan SAN/expiry
+        assert!(warnings.iter().all(|w| !w.contains("PERINGATAN")));
+        // wildcard cocok
+        let (_, _, w2) = validate_bundle("app.example.test", certs.clone(), &k).unwrap();
+        assert!(w2.iter().all(|w| !w.contains("tidak mencakup")));
+        // SAN tidak cocok -> peringatan eksplisit
+        let (_, _, w3) = validate_bundle("lain.domain.id", certs, &k).unwrap();
+        assert!(w3.iter().any(|w| w.contains("tidak mencakup")));
+        // key lain tidak cocok -> ditolak
+        let key2 = dir.join("k2.pem");
+        let _ = std::process::Command::new("openssl")
+            .args(["genrsa", "-out", key2.to_str().unwrap(), "2048"])
+            .output();
+        let wrong = std::fs::read_to_string(&key2).unwrap();
+        let (certs2, _) = split_pem_bundle(&format!("{cert_pem}{key_pem}")).unwrap();
+        assert!(validate_bundle("uji.example.test", certs2, &wrong).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn slug_no_traversal() {

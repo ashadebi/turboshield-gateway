@@ -1244,7 +1244,7 @@ fn write_managed(state: &AppState, mode: &str, thr: i64) {
          \x20 setvar:tx.inbound_anomaly_score_threshold={thr},\\\n\
          \x20 setvar:tx.outbound_anomaly_score_threshold=4\"\n"
     );
-    write_text(&state.cfg.managed_rule, &content, 0o644);
+    write_text_bind_mount(&state.cfg.managed_rule, &content, 0o644);
 }
 
 async fn api_waf_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1286,7 +1286,7 @@ async fn api_waf_set(
     let (tok, tmsg) = state.waf_test_config();
     if !tok {
         if let Some(old) = old {
-            write_text(&state.cfg.managed_rule, &old, 0o644);
+            write_text_bind_mount(&state.cfg.managed_rule, &old, 0o644);
         }
         audit_admin(
             &state.cfg,
@@ -1356,11 +1356,11 @@ async fn api_custom_set(
     };
     let ip = client_ip(&headers, Some(addr));
     let old = std::fs::read_to_string(&state.cfg.custom_rule).ok();
-    write_text(&state.cfg.custom_rule, &form.content, 0o644);
+    write_text_bind_mount(&state.cfg.custom_rule, &form.content, 0o644);
     let (tok, tmsg) = state.waf_test_config();
     if !tok {
         if let Some(old) = old {
-            write_text(&state.cfg.custom_rule, &old, 0o644);
+            write_text_bind_mount(&state.cfg.custom_rule, &old, 0o644);
         }
         audit_admin(
             &state.cfg,
@@ -2026,6 +2026,81 @@ struct SslUploadForm {
     key_pem: String,
 }
 
+/// Pasang cert+key lalu aktifkan SSL host; nginx -t gagal = rollback
+/// persis (file cert lama + record host lama + conf lama).
+fn install_cert_activate(
+    state: &AppState,
+    domain: &str,
+    cert_pem: &str,
+    key_pem: &str,
+    warnings: Vec<String>,
+    audit_detail: &str,
+) -> Response {
+    let snap = state.proxy.cert_snapshot(domain);
+    let hosts_before = state.proxy.load_hosts();
+    let (ok, msg) = state.proxy.save_uploaded_cert(domain, cert_pem, key_pem);
+    if !ok {
+        return err(StatusCode::BAD_REQUEST, &msg);
+    }
+    let mut hosts = hosts_before.clone();
+    if let Some(h) = hosts
+        .iter_mut()
+        .find(|h| h["domain"].as_str() == Some(domain))
+    {
+        if h["ssl"].is_null() {
+            h["ssl"] = json!({"enabled": false, "force": false});
+        }
+        h["ssl"]["enabled"] = json!(true);
+        let h = h.clone();
+        state.proxy.save_hosts(&hosts);
+        state.proxy.write_host_conf(&h);
+        let (tok, tmsg) = state.proxy.waf_test_config();
+        if !tok {
+            // Rollback persis: cert lama, record lama, conf lama.
+            state.proxy.cert_restore(domain, &snap);
+            state.proxy.save_hosts(&hosts_before);
+            if let Some(old) = hosts_before
+                .iter()
+                .find(|h| h["domain"].as_str() == Some(domain))
+            {
+                state.proxy.write_host_conf(old);
+            }
+            audit_admin(
+                &state.cfg,
+                "ssl_upload_rollback",
+                "",
+                &format!("{domain} {audit_detail}"),
+                "",
+            );
+            return err(
+                StatusCode::BAD_REQUEST,
+                &format!(
+                    "Config invalid, sertifikat lama dipulihkan:\n{}",
+                    tail(&tmsg, 300)
+                ),
+            );
+        }
+        state.proxy.waf_reload();
+    }
+    audit_admin(
+        &state.cfg,
+        "ssl_upload",
+        "",
+        &format!("{domain} {audit_detail}"),
+        "",
+    );
+    let mut message = msg;
+    for w in &warnings {
+        message.push('\n');
+        message.push_str(w);
+    }
+    Json(json!({
+        "status": "ok", "message": message, "warnings": warnings,
+        "cert_info": state.proxy.cert_info(domain),
+    }))
+    .into_response()
+}
+
 async fn api_ssl_upload(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2038,35 +2113,52 @@ async fn api_ssl_upload(
     if !proxy::valid_domain(&domain) {
         return err(StatusCode::BAD_REQUEST, "Domain tidak valid.");
     }
-    let (ok, msg) = state
+    install_cert_activate(
+        &state,
+        &domain,
+        &form.cert_pem,
+        &form.key_pem,
+        Vec::new(),
+        "mode=separate",
+    )
+}
+
+#[derive(Deserialize)]
+struct SslBundleForm {
+    domain: String,
+    mode: String,
+    bundle_b64: String,
+    #[serde(default)]
+    pfx_password: String,
+}
+
+async fn api_ssl_upload_bundle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<SslBundleForm>,
+) -> Response {
+    if let Err(r) = require_auth(&state, &headers) {
+        return r;
+    }
+    let domain = form.domain.trim().to_lowercase();
+    if !proxy::valid_domain(&domain) {
+        return err(StatusCode::BAD_REQUEST, "Domain tidak valid.");
+    }
+    let mode = form.mode.trim().to_lowercase();
+    match state
         .proxy
-        .save_uploaded_cert(&domain, &form.cert_pem, &form.key_pem);
-    if !ok {
-        return err(StatusCode::BAD_REQUEST, &msg);
-    }
-    let mut hosts = state.proxy.load_hosts();
-    if let Some(h) = hosts
-        .iter_mut()
-        .find(|h| h["domain"].as_str() == Some(&domain))
+        .prepare_ssl_bundle(&domain, &mode, &form.bundle_b64, &form.pfx_password)
     {
-        h["ssl"]["enabled"] = json!(true);
-        let h = h.clone();
-        state.proxy.save_hosts(&hosts);
-        state.proxy.write_host_conf(&h);
-        let (tok, tmsg) = state.proxy.waf_test_config();
-        if !tok {
-            return err(
-                StatusCode::BAD_REQUEST,
-                &format!("Config invalid:\n{}", tail(&tmsg, 300)),
-            );
-        }
-        state.proxy.waf_reload();
+        Ok((fullchain, key, warnings)) => install_cert_activate(
+            &state,
+            &domain,
+            &fullchain,
+            &key,
+            warnings,
+            &format!("mode=bundle-{mode}"),
+        ),
+        Err(msg) => err(StatusCode::BAD_REQUEST, &msg),
     }
-    Json(json!({
-        "status": "ok", "message": msg,
-        "cert_info": state.proxy.cert_info(&domain),
-    }))
-    .into_response()
 }
 
 // ---------------- Routes: AI & integrasi ----------------
@@ -3125,6 +3217,7 @@ async fn main() {
         .route("/api/bot-protection/custom", post(api_bot_custom))
         .route("/api/proxy-hosts/ssl-letsencrypt", post(api_ssl_le))
         .route("/api/proxy-hosts/ssl-upload", post(api_ssl_upload))
+        .route("/api/proxy-hosts/ssl-upload-bundle", post(api_ssl_upload_bundle))
         .route("/api/ai-config", get(api_ai_get).post(api_ai_save))
         .route("/api/ai-config/test", post(api_ai_test))
         .route("/api/integration/librenms", post(api_librenms_save))
