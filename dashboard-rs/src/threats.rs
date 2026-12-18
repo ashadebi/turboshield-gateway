@@ -7,7 +7,7 @@ use chrono::{Duration, Utc};
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub const HIGH_SEVERITY: &[&str] = &["rce", "sqli"];
@@ -41,12 +41,17 @@ pub fn severity_for(categories: &[String]) -> &'static str {
 
 pub struct ThreatStore {
     pub db_path: PathBuf,
+    /// Tanda tangan (ukuran, mtime) audit log terakhir yang sudah disync
+    /// proses ini. sync membaca+parse SELURUH log; tanpa cache, tiap
+    /// overview/threats/export (dan worker tiap menit) membayar itu.
+    last_sync_sig: std::sync::Mutex<Option<(u64, i128)>>,
 }
 
 impl ThreatStore {
     pub fn new(data_dir: &Path) -> Self {
         ThreatStore {
             db_path: data_dir.join("threats.db"),
+            last_sync_sig: std::sync::Mutex::new(None),
         }
     }
 
@@ -55,6 +60,15 @@ impl ThreatStore {
             let _ = std::fs::create_dir_all(parent);
         }
         let conn = Connection::open(&self.db_path)?;
+        // threats.db berisi IP/URI serangan; jangan world-readable
+        // mengikuti umask (sebelumnya 0640/0644).
+        chmod(&self.db_path, 0o600);
+        for suffix in ["-wal", "-shm"] {
+            let side = self.db_path.with_extension(format!("db{suffix}"));
+            if side.exists() {
+                chmod(&side, 0o600);
+            }
+        }
         conn.busy_timeout(std::time::Duration::from_millis(5000))?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
@@ -120,6 +134,26 @@ impl ThreatStore {
 
     pub fn sync_from_audit_log(&self, audit_log: &Path) -> Value {
         let zero = json!({"new": 0, "updated": 0, "duplicates": 0, "skipped": 0});
+        let sig = audit_log.metadata().ok().map(|m| {
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as i128)
+                .unwrap_or(0);
+            (m.len(), mtime)
+        });
+        if let Some(sig) = sig {
+            if self
+                .last_sync_sig
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                == Some(&sig)
+            {
+                return zero;
+            }
+        }
         let text = match std::fs::read_to_string(audit_log) {
             Ok(t) => t,
             Err(_) => return zero,
@@ -221,6 +255,9 @@ impl ThreatStore {
         }
         Self::meta_set(&tx, "last_sync", &now_iso());
         let _ = tx.commit();
+        if let Some(sig) = sig {
+            *self.last_sync_sig.lock().unwrap_or_else(|e| e.into_inner()) = Some(sig);
+        }
         json!({"new": new_c, "updated": upd_c, "duplicates": dup_c, "skipped": skipped})
     }
 
@@ -234,17 +271,21 @@ impl ThreatStore {
         let mut where_parts = Vec::new();
         let mut params = Vec::new();
         if let Some(c) = category {
-            where_parts.push("categories LIKE ?".to_string());
-            params.push(format!("%\"{c}\"%"));
+            where_parts.push("categories LIKE ? ESCAPE '\\'".to_string());
+            params.push(format!("%\"{}\"%", escape_like(c)));
         }
         if let Some(i) = ip {
             where_parts.push("ip = ?".to_string());
             params.push(i.to_string());
         }
         if let Some(q) = q {
-            where_parts.push("(ip LIKE ? OR uri LIKE ? OR messages LIKE ? OR host LIKE ?)".to_string());
+            where_parts.push(
+                "(ip LIKE ? ESCAPE '\\' OR uri LIKE ? ESCAPE '\\' \
+                 OR messages LIKE ? ESCAPE '\\' OR host LIKE ? ESCAPE '\\')"
+                    .to_string(),
+            );
             for _ in 0..4 {
-                params.push(format!("%{q}%"));
+                params.push(format!("%{}%", escape_like(q)));
             }
         }
         if let Some(s) = since {
@@ -315,6 +356,64 @@ impl ThreatStore {
         match rows {
             Ok(iter) => iter.filter_map(Result::ok).collect(),
             Err(_) => Vec::new(),
+        }
+    }
+
+    /// Event ancaman terbaru untuk live view SSE (fitur #4):
+    /// threat_events (per kejadian) di-join pola threats-nya.
+    /// `after_rowid` 0 = ambil `limit` terakhir (urutan lama->baru).
+    pub fn recent_events_after(&self, after_rowid: i64, limit: i64) -> Vec<Value> {
+        let limit = limit.clamp(1, 200);
+        let conn = match self.connect() {
+            Ok(c) => c,
+            Err(_) => return Vec::new(),
+        };
+        let sql = if after_rowid > 0 {
+            "SELECT e.rowid, e.ts, e.ip, e.categories, t.method, t.uri, t.host,              t.status, t.messages, t.rule_ids, t.count              FROM threat_events e LEFT JOIN threats t ON t.fingerprint = e.fingerprint              WHERE e.rowid > ? ORDER BY e.rowid ASC LIMIT ?"
+        } else {
+            "SELECT e.rowid, e.ts, e.ip, e.categories, t.method, t.uri, t.host,              t.status, t.messages, t.rule_ids, t.count              FROM threat_events e LEFT JOIN threats t ON t.fingerprint = e.fingerprint              ORDER BY e.rowid DESC LIMIT ?"
+        };
+        let mut stmt = match conn.prepare(sql) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let map_row = |row: &rusqlite::Row| {
+            let cats: Vec<String> =
+                serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default();
+            let time: String = row.get(1)?;
+            Ok(json!({
+                "rowid": row.get::<_, i64>(0)?,
+                "time": time,
+                "time_wib": to_wib_str(&time),
+                "ip": row.get::<_, String>(2)?,
+                "categories": cats,
+                "severity": severity_for(&cats),
+                "method": row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                "uri": row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                "host": row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                "status": row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                "messages": row.get::<_, Option<String>>(8)?
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .unwrap_or(json!([])),
+                "rule_ids": row.get::<_, Option<String>>(9)?
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .unwrap_or(json!([])),
+                "count": row.get::<_, Option<i64>>(10)?.unwrap_or(1),
+            }))
+        };
+        let rows: Vec<Value> = if after_rowid > 0 {
+            stmt.query_map(params![after_rowid, limit], map_row)
+                .map(|it| it.filter_map(Result::ok).collect())
+                .unwrap_or_default()
+        } else {
+            stmt.query_map([limit], map_row)
+                .map(|it| it.filter_map(Result::ok).collect())
+                .unwrap_or_default()
+        };
+        if after_rowid > 0 {
+            rows
+        } else {
+            rows.into_iter().rev().collect()
         }
     }
 
@@ -577,7 +676,17 @@ impl ThreatStore {
         let archive = audit_log.with_file_name(&archive_name);
         let copy_result = (|| -> std::io::Result<()> {
             let mut src = std::fs::File::open(audit_log)?;
-            let dst = std::fs::File::create(&archive)?;
+            // create_new: nama arsip terprediksi (timestamp detik) di
+            // direktori yang juga ditulis container WAF — symlink yang
+            // ditanam tidak boleh membuat rotasi menimpa file lain.
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let dst = opts.open(&archive)?;
             let mut gz = flate2::write::GzEncoder::new(dst, flate2::Compression::default());
             std::io::copy(&mut src, &mut gz)?;
             gz.finish()?;
@@ -754,10 +863,12 @@ pub fn parse_audit_line(line: &str) -> Option<AuditEvent> {
         time_raw: raw_time,
         ip: str_field(trans.get("client_ip").unwrap_or(&Value::Null)),
         method: str_field(req.get("method").unwrap_or(&Value::Null)),
-        uri: str_field(req.get("uri").unwrap_or(&Value::Null))
-            .chars()
-            .take(255)
-            .collect(),
+        uri: scrub_uri_secrets(
+            &str_field(req.get("uri").unwrap_or(&Value::Null))
+                .chars()
+                .take(255)
+                .collect::<String>(),
+        ),
         host,
         status: str_field(resp.get("http_code").unwrap_or(&Value::Null)),
         categories: cats,
@@ -822,6 +933,37 @@ const SENSITIVE_KEYS: &[&str] = &[
     "proxy-authorization",
 ];
 
+fn escape_like(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// Samarkan nilai parameter query yang sensitif di URI/Referer.
+/// Sebelumnya ?token=... ikut tersimpan di threats.db, tampil di
+/// overview/export, dan log viewer apa adanya.
+pub fn scrub_uri_secrets(uri: &str) -> String {
+    let Some((base, query)) = uri.split_once('?') else {
+        return uri.to_string();
+    };
+    let scrubbed: Vec<String> = query
+        .split('&')
+        .map(|pair| {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            let lk = k.to_lowercase();
+            if SENSITIVE_KEYS.contains(&lk.as_str())
+                || ["password", "token", "secret", "api_key", "apikey", "session", "auth", "credential", "jwt", "key"]
+                    .iter()
+                    .any(|w| lk.contains(w))
+            {
+                format!("{k}=[REDACTED]")
+            } else {
+                let _ = v;
+                pair.to_string()
+            }
+        })
+        .collect();
+    format!("{base}?{}", scrubbed.join("&"))
+}
+
 pub fn redact(obj: &Value, depth: usize) -> Value {
     if depth > 6 {
         return json!("…");
@@ -832,10 +974,17 @@ pub fn redact(obj: &Value, depth: usize) -> Value {
             for (key, val) in map {
                 let lk = key.to_lowercase();
                 if SENSITIVE_KEYS.contains(&lk.as_str())
-                    || lk.contains("password")
-                    || lk.contains("token")
+                    || ["password", "token", "secret", "session", "cookie", "auth", "credential", "jwt", "api-key", "apikey"]
+                        .iter()
+                        .any(|w| lk.contains(w))
                 {
                     out.insert(key.clone(), json!("[REDACTED]"));
+                } else if ["uri", "url", "referer", "referrer"].contains(&lk.as_str()) {
+                    if let Some(u) = val.as_str() {
+                        out.insert(key.clone(), json!(scrub_uri_secrets(u)));
+                    } else {
+                        out.insert(key.clone(), redact(val, depth + 1));
+                    }
                 } else if ["body", "request_body", "response_body"].contains(&lk.as_str())
                     && !val.is_null()
                     && val != &json!("")
@@ -964,7 +1113,9 @@ mod tests {
             let again = store.sync_from_audit_log(&log);
             assert_eq!(again["new"], 0);
             assert_eq!(again["updated"], 0);
-            assert_eq!(again["duplicates"], 2);
+            // sync ulang file tak berubah = no-op (cache tanda tangan),
+            // bukan parse ulang seluruh log
+            assert_eq!(again["duplicates"], 0);
         }
         let rows = store.query_threats(10, 0, None, None, None, None, None);
         assert_eq!(rows.len(), 1);
@@ -985,6 +1136,19 @@ mod tests {
         let s = red.to_string();
         assert!(!s.contains("rahasia"));
         assert!(s.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn redact_scrubs_uri_and_custom_secret_headers() {
+        let raw = json!({"transaction": {"request": {
+            "uri": "/x?token=abc123&q=1&api_key=zzz",
+            "headers": {"X-Custom-Secret": "s3cr3t", "Referer": "https://a/?password=hunter2", "Host": "a.id"}
+        }}});
+        let s = redact(&raw, 0).to_string();
+        assert!(!s.contains("abc123") && !s.contains("zzz"));
+        assert!(!s.contains("s3cr3t") && !s.contains("hunter2"));
+        assert!(s.contains("q=1") && s.contains("a.id"));
+        assert_eq!(escape_like("100%_x\\"), "100\\%\\_x\\\\");
     }
 
     #[test]

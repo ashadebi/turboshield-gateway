@@ -10,6 +10,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+/// Lock proses untuk read-modify-write file state (sesi, login backoff,
+/// admin). Tanpa ini request paralel saling menimpa: sesi yang dicabut
+/// bisa bangkit lagi dan hitungan gagal login hilang (bypass backoff).
+fn state_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
 
 pub fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
@@ -19,6 +30,7 @@ pub fn env_or(key: &str, default: &str) -> String {
 pub struct Config {
     pub data_dir: PathBuf,
     pub audit_log: PathBuf,
+    pub access_log: PathBuf,
     pub managed_rule: PathBuf,
     pub custom_rule: PathBuf,
     pub waf_container: String,
@@ -33,9 +45,20 @@ impl Config {
     pub fn from_env() -> Self {
         let data_dir = PathBuf::from(env_or("TS_DATA_DIR", "/app/data"));
         let _ = std::fs::create_dir_all(&data_dir);
+        let audit_log = PathBuf::from(env_or("TS_AUDIT_LOG", "/waf/logs/modsec_audit.log"));
+        // TS_ACCESS_LOG default sejajar audit log (mount /waf/logs sama
+        // dengan /var/log/turboshield di container WAF).
+        let access_log = PathBuf::from(env_or(
+            "TS_ACCESS_LOG",
+            &audit_log
+                .parent()
+                .map(|p| p.join("access.log").to_string_lossy().to_string())
+                .unwrap_or_else(|| "/waf/logs/access.log".to_string()),
+        ));
         Config {
             data_dir,
-            audit_log: PathBuf::from(env_or("TS_AUDIT_LOG", "/waf/logs/modsec_audit.log")),
+            audit_log,
+            access_log,
             managed_rule: PathBuf::from(env_or(
                 "TS_MANAGED_RULE",
                 "/waf/rules/aaa-turboshield-managed.conf",
@@ -225,12 +248,30 @@ pub fn write_text(path: &Path, txt: &str, mode: u32) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension(format!("tmp-{}", token_hex(4)));
-    if std::fs::write(&tmp, txt).is_ok() {
-        chmod(&tmp, mode);
+    // Audit keamanan: tmp dibuat create_new + 0600 sejak awal. Sebelumnya
+    // tmp mengikuti umask (sering 0644) lalu di-chmod — ada jendela file
+    // secret (admin/sessions/ai_config) terbaca user lain, dan tmp sisa
+    // crash tetap 0644. Rename mengganti symlink tujuan, tidak
+    // mengikutinya; fallback tulis-langsung (mengikuti symlink) dibuang.
+    let tmp = path.with_extension(format!("tmp-{}", token_hex(8)));
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut fh = opts.open(&tmp)?;
+        fh.write_all(txt.as_bytes())?;
+        fh.sync_all()?;
+        Ok(())
+    })();
+    if written.is_ok() {
         if std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::write(path, txt);
             let _ = std::fs::remove_file(&tmp);
+            return;
         }
         chmod(path, mode);
     }
@@ -249,6 +290,19 @@ pub fn chmod(path: &Path, mode: u32) {
 // ---------------- Audit trail admin ----------------
 
 pub fn audit_admin(cfg: &Config, action: &str, ip: &str, detail: &str, email: &str) {
+    // Rotasi kasar anti disk-fill: audit ditulis juga untuk login gagal
+    // tanpa auth, jadi ukurannya tidak boleh tumbuh tanpa batas.
+    static AUDIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = AUDIT_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let audit_path = cfg.admin_audit();
+    if audit_path.metadata().map(|m| m.len()).unwrap_or(0) > 10 * 1024 * 1024 {
+        let rotated = audit_path.with_extension("log.1");
+        let _ = std::fs::rename(&audit_path, &rotated);
+        chmod(&rotated, 0o600);
+    }
     let rec = json!({
         "ts": now_iso(),
         "ts_wib": now_wib_str(),
@@ -258,20 +312,41 @@ pub fn audit_admin(cfg: &Config, action: &str, ip: &str, detail: &str, email: &s
         "detail": detail.chars().take(500).collect::<String>(),
     });
     use std::io::Write;
-    if let Ok(mut fh) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(cfg.admin_audit())
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut fh) = opts.open(&audit_path) {
         let _ = writeln!(fh, "{rec}");
     }
-    chmod(&cfg.admin_audit(), 0o600);
+    chmod(&audit_path, 0o600);
 }
 
 // ---------------- Admin & sesi ----------------
 
 pub fn load_admin(cfg: &Config) -> Option<Value> {
     read_json(&cfg.cred_file())
+}
+
+/// File admin ada (walau isinya rusak). Setup pertama hanya boleh bila
+/// file benar-benar belum ada — admin.json korup tidak boleh membuka
+/// setup tanpa auth (pengambilalihan); pemulihan lewat reset-admin CLI.
+pub fn admin_exists(cfg: &Config) -> bool {
+    cfg.cred_file().exists()
+}
+
+/// Setup atomik: false bila admin sudah ada. Mencegah dua setup paralel
+/// saling menimpa dan setup ulang saat file korup.
+pub fn save_admin_if_absent(cfg: &Config, email: &str, pw: &str) -> bool {
+    let _guard = state_lock();
+    if admin_exists(cfg) {
+        return false;
+    }
+    save_admin(cfg, email, pw);
+    true
 }
 
 pub fn save_admin(cfg: &Config, email: &str, pw: &str) {
@@ -306,6 +381,7 @@ pub fn sess_key(tok: &str) -> String {
 }
 
 pub fn new_session(cfg: &Config, email: &str) -> (String, String) {
+    let _guard = state_lock();
     let mut sessions = load_sessions(cfg);
     let tok = token_urlsafe(32);
     let csrf = token_urlsafe(32);
@@ -323,6 +399,7 @@ pub fn valid_session(cfg: &Config, tok: Option<&str>) -> Option<String> {
     if tok.is_empty() {
         return None;
     }
+    let _guard = state_lock();
     let mut sessions = load_sessions(cfg);
     let rec = sessions.get(&sess_key(tok))?.clone();
     let ts = rec.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
@@ -332,6 +409,44 @@ pub fn valid_session(cfg: &Config, tok: Option<&str>) -> Option<String> {
         return None;
     }
     rec.get("email").and_then(Value::as_str).map(String::from)
+}
+
+/// Cabut satu sesi (logout) secara atomik.
+pub fn remove_session(cfg: &Config, tok: &str) {
+    let _guard = state_lock();
+    let mut sessions = load_sessions(cfg);
+    sessions.remove(&sess_key(tok));
+    save_sessions(cfg, &sessions);
+}
+
+/// Cabut semua sesi kecuali satu kunci (ganti password) secara atomik —
+/// request paralel tidak bisa membangkitkan sesi yang dicabut.
+pub fn retain_only_session(cfg: &Config, keep_key: &str) {
+    let _guard = state_lock();
+    let sessions: Sessions = load_sessions(cfg)
+        .into_iter()
+        .filter(|(k, _)| k == keep_key)
+        .collect();
+    save_sessions(cfg, &sessions);
+}
+
+/// CSRF token sesi; buat bila belum ada (sesi lama format Python).
+/// None bila sesi tidak ada/kedaluwarsa.
+pub fn session_csrf(cfg: &Config, tok: &str) -> Option<String> {
+    let _guard = state_lock();
+    let mut sessions = load_sessions(cfg);
+    let rec = sessions.get_mut(&sess_key(tok))?;
+    let ts = rec.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
+    if now_unix_f64() - ts > 86400.0 {
+        return None;
+    }
+    if rec["csrf"].as_str().unwrap_or_default().is_empty() {
+        rec["csrf"] = json!(token_urlsafe(32));
+        let csrf = rec["csrf"].as_str().unwrap_or_default().to_string();
+        save_sessions(cfg, &sessions);
+        return Some(csrf);
+    }
+    rec["csrf"].as_str().map(String::from)
 }
 
 pub fn now_unix_f64() -> f64 {
@@ -377,6 +492,7 @@ pub fn login_blocked(cfg: &Config, ip: &str, email: &str) -> i64 {
 }
 
 pub fn login_failed(cfg: &Config, ip: &str, email: &str) {
+    let _guard = state_lock();
     let mut state = load_login_state(cfg);
     let key = login_key(ip, email);
     let mut rec = state.get(&key).cloned().unwrap_or_else(|| json!({"fails": 0, "blocked_until": 0}));
@@ -390,10 +506,29 @@ pub fn login_failed(cfg: &Config, ip: &str, email: &str) {
     state.insert(key, rec);
     let now = now_unix_f64();
     state.retain(|_, v| now - v.get("last").and_then(Value::as_f64).unwrap_or(0.0) < 86400.0);
+    // Cap jumlah entri: rotasi email/IP tidak boleh menumbuhkan file
+    // (dan biaya rewrite-nya) tanpa batas.
+    while state.len() > 10_000 {
+        let oldest = state
+            .iter()
+            .min_by(|a, b| {
+                let la = a.1.get("last").and_then(Value::as_f64).unwrap_or(0.0);
+                let lb = b.1.get("last").and_then(Value::as_f64).unwrap_or(0.0);
+                la.partial_cmp(&lb).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => {
+                state.remove(&k);
+            }
+            None => break,
+        }
+    }
     save_login_state(cfg, &state);
 }
 
 pub fn login_succeeded(cfg: &Config, ip: &str, email: &str) {
+    let _guard = state_lock();
     let mut state = load_login_state(cfg);
     state.remove(&login_key(ip, email));
     save_login_state(cfg, &state);
@@ -419,6 +554,44 @@ mod tests {
         assert_eq!(dt.format("%H:%M").to_string(), "00:00"); // 07:00 WIB = 00:00 UTC
         let dt = parse_time("Thu Dec 18 07:00:00 2026").unwrap();
         assert_eq!(dt.format("%H:%M").to_string(), "00:00");
+    }
+
+    #[test]
+    fn session_revoke_atomic_and_csrf() {
+        let dir = std::env::temp_dir().join(format!("ts-test-{}", token_hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = Config {
+            data_dir: dir.clone(),
+            audit_log: dir.join("a.log"),
+            access_log: dir.join("access.log"),
+            managed_rule: dir.join("m.conf"),
+            custom_rule: dir.join("c.conf"),
+            waf_container: "x".into(),
+            stream_container: "y".into(),
+            static_dir: dir.clone(),
+            waf_dir: dir.clone(),
+            docker_sock: dir.join("d.sock"),
+            bind: "127.0.0.1:0".into(),
+        };
+        assert!(!admin_exists(&cfg));
+        assert!(save_admin_if_absent(&cfg, "a@b.id", "password-uji-123"));
+        assert!(!save_admin_if_absent(&cfg, "evil@b.id", "password-uji-456"));
+        let (tok1, csrf1) = new_session(&cfg, "a@b.id");
+        let (tok2, _) = new_session(&cfg, "a@b.id");
+        assert_eq!(session_csrf(&cfg, &tok1).as_deref(), Some(csrf1.as_str()));
+        retain_only_session(&cfg, &sess_key(&tok1));
+        assert!(valid_session(&cfg, Some(&tok1)).is_some());
+        assert!(valid_session(&cfg, Some(&tok2)).is_none());
+        remove_session(&cfg, &tok1);
+        assert!(valid_session(&cfg, Some(&tok1)).is_none());
+        // file secret 0600
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(cfg.cred_file()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

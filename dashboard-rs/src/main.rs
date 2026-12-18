@@ -4,7 +4,10 @@
 //! frontend static lama jalan tanpa diubah dan admin existing tetap
 //! bisa login dengan password yang sama.
 
+mod analytics;
 mod docker;
+mod features;
+mod features_api;
 mod proxy;
 mod threats;
 mod util;
@@ -58,6 +61,7 @@ impl WorkerState {
 struct AppState {
     cfg: Config,
     store: Arc<ThreatStore>,
+    analytics: Arc<analytics::Analytics>,
     proxy: Arc<proxy::Proxy>,
     worker: Arc<Mutex<WorkerState>>,
     alert_sent: Arc<Mutex<VecDeque<f64>>>,
@@ -98,12 +102,32 @@ fn cookies(headers: &HeaderMap) -> HashMap<String, String> {
 fn client_ip(headers: &HeaderMap, addr: Option<SocketAddr>) -> String {
     if std::env::var("TS_TRUST_XFF").as_deref() == Ok("1") {
         if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            if !xff.is_empty() {
-                return xff.split(',').next().unwrap_or_default().trim().to_string();
+            // Ambil entri TERAKHIR: itu yang ditambahkan proxy tepercaya
+            // terdekat. Entri pertama dikendalikan klien — memakainya
+            // membuat rotasi XFF membypass login backoff sepenuhnya
+            // (terbukti di audit). Hanya aktifkan TS_TRUST_XFF bila
+            // dashboard hanya terjangkau lewat satu proxy tepercaya.
+            if let Some(last) = xff.rsplit(',').next() {
+                let last = last.trim();
+                if last.parse::<std::net::IpAddr>().is_ok() {
+                    return last.to_string();
+                }
             }
         }
     }
     addr.map(|a| a.ip().to_string()).unwrap_or_default()
+}
+
+/// Batas konkurensi operasi hash password (login/setup/ganti password).
+/// PBKDF2 200k ~85 ms CPU dan sebelumnya jalan di worker async: burst
+/// paralel menebak melewati backoff sekaligus menyumbat runtime.
+fn auth_permit() -> Option<tokio::sync::OwnedSemaphorePermit> {
+    static SEM: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::OnceLock::new();
+    SEM.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)))
+        .clone()
+        .try_acquire_owned()
+        .ok()
 }
 
 fn cookie_secure(headers: &HeaderMap) -> bool {
@@ -178,26 +202,44 @@ async fn security_middleware(
     req: Request,
     next: Next,
 ) -> Response {
-    let is_post_api = req.method() == axum::http::Method::POST
-        && req.uri().path().starts_with("/api/");
+    let path = req.uri().path().to_string();
+    let is_post_api = req.method() == axum::http::Method::POST && path.starts_with("/api/");
     let has_csrf_cookie = cookies(req.headers()).contains_key("ts_csrf");
     let secure = cookie_secure(req.headers());
     if is_post_api && !csrf_ok(&state, &req) {
         let mut resp = err(StatusCode::FORBIDDEN, "csrf token tidak valid");
-        add_security_headers(&mut resp, has_csrf_cookie, secure);
+        add_security_headers(&mut resp, has_csrf_cookie, secure, &path);
         return resp;
     }
     let mut resp = next.run(req).await;
-    add_security_headers(&mut resp, has_csrf_cookie, secure);
+    add_security_headers(&mut resp, has_csrf_cookie, secure, &path);
     resp
 }
 
-fn add_security_headers(resp: &mut Response, has_csrf_cookie: bool, secure: bool) {
+fn add_security_headers(resp: &mut Response, has_csrf_cookie: bool, secure: bool, path: &str) {
     let h = resp.headers_mut();
-    h.insert("content-security-policy", CSP.parse().unwrap());
+    // handler TV memasang CSP sandbox sendiri untuk konten upstream
+    if !h.contains_key("content-security-policy") {
+        h.insert("content-security-policy", CSP.parse().unwrap());
+    }
     h.insert("x-content-type-options", "nosniff".parse().unwrap());
     h.insert("x-frame-options", "DENY".parse().unwrap());
     h.insert("referrer-policy", "no-referrer".parse().unwrap());
+    h.insert(
+        "permissions-policy",
+        "camera=(), microphone=(), geolocation=()".parse().unwrap(),
+    );
+    if secure {
+        h.insert(
+            "strict-transport-security",
+            "max-age=31536000; includeSubDomains".parse().unwrap(),
+        );
+    }
+    // Halaman login/dashboard dan API admin tidak boleh masuk cache
+    // browser/proxy bersama. Media TV dikecualikan (player HLS).
+    if path == "/" || path == "/tv" || (path.starts_with("/api/") && !path.starts_with("/api/tv/")) {
+        h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    }
     if !has_csrf_cookie {
         let cookie = set_cookie_header("ts_csrf", &token_urlsafe(24), 86400, false, secure);
         h.append(header::SET_COOKIE, cookie.parse().unwrap());
@@ -413,6 +455,8 @@ async fn worker_loop(state: AppState) {
         w.started = Some(now_iso());
     }
     let mut last_prune = 0.0f64;
+    let mut last_health_probe = 0.0f64;
+    let mut last_schedule_sig: Option<String> = None;
     loop {
         let sync = state.store.sync_from_audit_log(&state.cfg.audit_log);
         {
@@ -440,6 +484,113 @@ async fn worker_loop(state: AppState) {
                     "",
                 );
             }
+        }
+        // Fitur OPNsense #2: ingest access log + rotasi cap ukuran
+        {
+            let log_path = analytics::access_log_path(&state.cfg);
+            let _ = state.analytics.ingest(&log_path);
+            let rot = state.analytics.rotate_access_log(&log_path, false);
+            if rot["rotated"].as_bool().unwrap_or(false) {
+                audit_admin(&state.cfg, "access_log_rotated", "", &rot.to_string(), "");
+            }
+        }
+        // Fitur #1: refresh URL-table feed yang jatuh tempo
+        {
+            let due: Vec<String> = {
+                let data = features::load_aliases(&state.cfg);
+                let now = now_unix_f64();
+                data["aliases"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter(|a| {
+                                a["kind"].as_str() == Some("urltable")
+                                    && a["enabled"].as_bool().unwrap_or(true)
+                            })
+                            .filter(|a| {
+                                let updated = a["feed_updated"]
+                                    .as_str()
+                                    .and_then(parse_time)
+                                    .map(|dt| dt.timestamp() as f64)
+                                    .unwrap_or(0.0);
+                                let interval =
+                                    a["refresh_hours"].as_i64().unwrap_or(12).clamp(1, 168)
+                                        as f64
+                                        * 3600.0;
+                                now - updated >= interval
+                            })
+                            .filter_map(|a| a["name"].as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            for name in due {
+                match features_api::refresh_alias_feed(&state, &name).await {
+                    Ok(result) => audit_admin(
+                        &state.cfg,
+                        "alias_feed_refreshed_worker",
+                        "",
+                        &format!("alias={name} count={}", result["feed_count"]),
+                        "",
+                    ),
+                    Err(msg) => audit_admin(
+                        &state.cfg,
+                        "alias_feed_refresh_failed",
+                        "",
+                        &format!("alias={name} error={}", tail(&msg, 200)),
+                        "",
+                    ),
+                }
+            }
+        }
+        // Fitur #5: transisi jadwal WIB -> render ulang + reload.
+        // Putaran pertama: render hanya bila ada jadwal aktif
+        // (config di disk mungkin belum mencerminkannya).
+        {
+            let sig = features::schedule_signature(&state.cfg);
+            let changed = match &last_schedule_sig {
+                None => !sig.is_empty(),
+                Some(prev) => *prev != sig,
+            };
+            if changed {
+                let domains: Vec<String> = state
+                    .proxy
+                    .load_hosts()
+                    .iter()
+                    .filter_map(|h| h["domain"].as_str().map(String::from))
+                    .collect();
+                let _guard = features::lock();
+                let snap = features_api::snapshot_files(&state, &domains);
+                match features_api::apply_hosts(&state, &domains) {
+                    Ok(msg) => audit_admin(
+                        &state.cfg,
+                        "schedule_transition_applied",
+                        "",
+                        &format!("signature={sig} {msg}"),
+                        "",
+                    ),
+                    Err(msg) => {
+                        features_api::restore_files(&snap);
+                        audit_admin(
+                            &state.cfg,
+                            "schedule_transition_rejected",
+                            "",
+                            &format!("signature={sig} nginx -t: {}", tail(&msg, 200)),
+                            "",
+                        );
+                    }
+                }
+            }
+            last_schedule_sig = Some(sig);
+        }
+        // Fitur #5: probe health/quality upstream tiap 5 menit
+        if now_unix_f64() - last_health_probe >= 300.0 {
+            last_health_probe = now_unix_f64();
+            let st = state.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                features_api::probe_all_upstreams(&st)
+            })
+            .await;
         }
         {
             let mut w = state.worker.lock().unwrap();
@@ -470,12 +621,12 @@ async fn root(State(state): State<AppState>, headers: HeaderMap) -> Response {
         .unwrap_or_default()
         .to_lowercase();
     if host == "tv.teelee.my.id" {
-        if let Err(resp) = tv_guard(&headers, None) {
+        if let Err(resp) = tv_guard(&state.cfg, &headers, None) {
             return resp;
         }
         return static_file(&state, "tv.html");
     }
-    if load_admin(&state.cfg).is_none() {
+    if !admin_exists(&state.cfg) {
         return static_file(&state, "setup.html");
     }
     let jar = cookies(&headers);
@@ -542,14 +693,25 @@ struct SetupForm {
 }
 
 async fn api_setup(State(state): State<AppState>, Form(form): Form<SetupForm>) -> Response {
-    if load_admin(&state.cfg).is_some() {
+    if admin_exists(&state.cfg) {
         return err(StatusCode::BAD_REQUEST, "Setup sudah pernah dilakukan.");
     }
-    if !form.email.contains('@') || !form.email.contains('.') {
+    if !proxy::valid_email(&form.email) {
         return err(StatusCode::BAD_REQUEST, "Email tidak valid.");
     }
-    let pw = token_urlsafe(12);
-    save_admin(&state.cfg, &form.email, &pw);
+    let Some(_permit) = auth_permit() else {
+        return err(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Coba lagi sebentar.");
+    };
+    let pw = token_urlsafe(18);
+    let cfg = state.cfg.clone();
+    let email = form.email.clone();
+    let pw2 = pw.clone();
+    let created = tokio::task::spawn_blocking(move || save_admin_if_absent(&cfg, &email, &pw2))
+        .await
+        .unwrap_or(false);
+    if !created {
+        return err(StatusCode::BAD_REQUEST, "Setup sudah pernah dilakukan.");
+    }
     audit_admin(
         &state.cfg,
         "setup_admin",
@@ -602,33 +764,45 @@ async fn api_login(
     let ip = client_ip(&headers, Some(addr));
     let wait = login_blocked(&state.cfg, &ip, &form.email);
     if wait > 0 {
-        audit_admin(
-            &state.cfg,
-            "login_blocked_backoff",
-            &ip,
-            &format!("sisa {wait} dtk"),
-            &form.email,
-        );
+        // tidak diaudit per-request: endpoint tanpa auth, audit per
+        // request = vektor disk-fill. Kegagalan yang memicu blokir
+        // sudah tercatat sebagai login_failed.
         return err(
             StatusCode::TOO_MANY_REQUESTS,
             &format!("Terlalu banyak percobaan gagal. Coba lagi dalam {wait} detik."),
         );
     }
-    let admin_email = admin["email"].as_str().unwrap_or_default();
-    let salt = admin["salt"].as_str().unwrap_or_default();
-    let expected = admin["hash"].as_str().unwrap_or_default();
-    // hash selalu dihitung (hindari timing enumeration email)
-    let computed = hash_password(&form.password, salt);
+    let Some(_permit) = auth_permit() else {
+        return err(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Coba lagi sebentar.");
+    };
+    // cek ulang setelah dapat permit: burst paralel tidak semuanya
+    // lolos gerbang backoff sebelum kegagalan pertama tercatat
+    let wait = login_blocked(&state.cfg, &ip, &form.email);
+    if wait > 0 {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            &format!("Terlalu banyak percobaan gagal. Coba lagi dalam {wait} detik."),
+        );
+    }
+    let admin_email = admin["email"].as_str().unwrap_or_default().to_string();
+    let salt = admin["salt"].as_str().unwrap_or_default().to_string();
+    let expected = admin["hash"].as_str().unwrap_or_default().to_string();
+    // hash selalu dihitung (hindari timing enumeration email), di
+    // thread blocking agar tidak menyumbat worker async
+    let pw = form.password.clone();
+    let computed = tokio::task::spawn_blocking(move || hash_password(&pw, &salt))
+        .await
+        .unwrap_or_default();
     if form.email.trim().to_lowercase() != admin_email.to_lowercase()
-        || !ct_eq(&computed, expected)
+        || !ct_eq(&computed, &expected)
     {
         login_failed(&state.cfg, &ip, &form.email);
         audit_admin(&state.cfg, "login_failed", &ip, "", &form.email);
         return err(StatusCode::UNAUTHORIZED, "Email atau password salah.");
     }
     login_succeeded(&state.cfg, &ip, &form.email);
-    let (tok, csrf) = new_session(&state.cfg, admin_email);
-    audit_admin(&state.cfg, "login_success", &ip, "", admin_email);
+    let (tok, csrf) = new_session(&state.cfg, &admin_email);
+    audit_admin(&state.cfg, "login_success", &ip, "", &admin_email);
     let mut resp = Json(json!({"status": "ok", "csrf_token": csrf})).into_response();
     let cookie = set_cookie_header("ts_session", &tok, 86400, true, cookie_secure(&headers));
     resp.headers_mut()
@@ -653,13 +827,31 @@ async fn api_change_password(
         Err(r) => return r,
     };
     let ip = client_ip(&headers, Some(addr));
+    // tebakan password saat ini memakai backoff yang sama dengan login
+    // (sebelumnya tanpa batas: sesi curian bisa menebak tanpa henti)
+    let wait = login_blocked(&state.cfg, &ip, &email);
+    if wait > 0 {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            &format!("Terlalu banyak percobaan gagal. Coba lagi dalam {wait} detik."),
+        );
+    }
+    let Some(_permit) = auth_permit() else {
+        return err(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Coba lagi sebentar.");
+    };
     let admin = load_admin(&state.cfg).unwrap_or(json!({}));
-    let salt = admin["salt"].as_str().unwrap_or_default();
-    let expected = admin["hash"].as_str().unwrap_or_default();
-    if !ct_eq(&hash_password(&form.current_password, salt), expected) {
+    let salt = admin["salt"].as_str().unwrap_or_default().to_string();
+    let expected = admin["hash"].as_str().unwrap_or_default().to_string();
+    let cur = form.current_password.clone();
+    let computed = tokio::task::spawn_blocking(move || hash_password(&cur, &salt))
+        .await
+        .unwrap_or_default();
+    if !ct_eq(&computed, &expected) {
+        login_failed(&state.cfg, &ip, &email);
         audit_admin(&state.cfg, "password_change_failed", &ip, "", &email);
         return err(StatusCode::UNAUTHORIZED, "Password saat ini salah.");
     }
+    login_succeeded(&state.cfg, &ip, &email);
     if form.new_password.chars().count() < 12 {
         return err(StatusCode::BAD_REQUEST, "Password baru minimal 12 karakter.");
     }
@@ -669,18 +861,15 @@ async fn api_change_password(
             "Password baru tidak boleh sama dengan yang lama.",
         );
     }
-    save_admin(
-        &state.cfg,
-        admin["email"].as_str().unwrap_or_default(),
-        &form.new_password,
-    );
+    {
+        let cfg = state.cfg.clone();
+        let admin_email = admin["email"].as_str().unwrap_or_default().to_string();
+        let new_pw = form.new_password.clone();
+        let _ = tokio::task::spawn_blocking(move || save_admin(&cfg, &admin_email, &new_pw)).await;
+    }
     let jar = cookies(&headers);
     let keep = sess_key(jar.get("ts_session").map(String::as_str).unwrap_or_default());
-    let sessions: Sessions = load_sessions(&state.cfg)
-        .into_iter()
-        .filter(|(k, _)| *k == keep)
-        .collect();
-    save_sessions(&state.cfg, &sessions);
+    retain_only_session(&state.cfg, &keep);
     audit_admin(&state.cfg, "password_changed", &ip, "sesi lain dicabut", &email);
     Json(json!({"status": "ok"})).into_response()
 }
@@ -691,11 +880,10 @@ async fn api_logout(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
 ) -> Response {
     let jar = cookies(&headers);
-    let mut sessions = load_sessions(&state.cfg);
-    sessions.remove(&sess_key(
+    remove_session(
+        &state.cfg,
         jar.get("ts_session").map(String::as_str).unwrap_or_default(),
-    ));
-    save_sessions(&state.cfg, &sessions);
+    );
     audit_admin(&state.cfg, "logout", &client_ip(&headers, Some(addr)), "", "");
     let mut resp = Json(json!({"status": "ok"})).into_response();
     resp.headers_mut().append(
@@ -712,21 +900,11 @@ async fn api_csrf(State(state): State<AppState>, headers: HeaderMap) -> Response
         return r;
     }
     let jar = cookies(&headers);
-    let key = sess_key(jar.get("ts_session").map(String::as_str).unwrap_or_default());
-    let mut sessions = load_sessions(&state.cfg);
-    let rec = sessions.entry(key).or_insert_with(|| json!({}));
-    if rec["csrf"].as_str().unwrap_or_default().is_empty() {
-        rec["csrf"] = json!(token_urlsafe(32));
-        save_sessions(&state.cfg, &sessions);
+    let tok = jar.get("ts_session").map(String::as_str).unwrap_or_default();
+    match session_csrf(&state.cfg, tok) {
+        Some(csrf) => Json(json!({"csrf_token": csrf})).into_response(),
+        None => err(StatusCode::UNAUTHORIZED, "unauthorized"),
     }
-    Json(json!({"csrf_token": sessions.values().next().map(|_| ()).map(|_| {
-        // ambil ulang dari file agar pasti konsisten
-        load_sessions(&state.cfg)
-            .get(&sess_key(jar.get("ts_session").map(String::as_str).unwrap_or_default()))
-            .and_then(|r| r["csrf"].as_str().map(String::from))
-            .unwrap_or_default()
-    }).unwrap_or_default()}))
-    .into_response()
 }
 
 // ---------------- Routes: data ----------------
@@ -1013,7 +1191,19 @@ async fn api_admin_audit(
     }
     let limit = q.limit.unwrap_or(100).clamp(1, 500) as usize;
     let mut entries: Vec<Value> = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(state.cfg.admin_audit()) {
+    // baca ekor file saja (maks 2 MB), bukan seluruh audit log
+    let tail_text = (|| -> Option<String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut fh = std::fs::File::open(state.cfg.admin_audit()).ok()?;
+        let size = fh.metadata().ok()?.len();
+        if size > 2 * 1024 * 1024 {
+            fh.seek(SeekFrom::Start(size - 2 * 1024 * 1024)).ok()?;
+        }
+        let mut buf = Vec::new();
+        fh.read_to_end(&mut buf).ok()?;
+        Some(String::from_utf8_lossy(&buf).to_string())
+    })();
+    if let Some(text) = tail_text {
         let lines: Vec<&str> = text.lines().collect();
         for line in lines.iter().skip(lines.len().saturating_sub(limit)) {
             if let Ok(v) = serde_json::from_str::<Value>(line) {
@@ -1221,11 +1411,40 @@ async fn api_hosts_list(State(state): State<AppState>, headers: HeaderMap) -> Re
         return r;
     }
     let mut hosts = state.proxy.load_hosts();
+    let alias_data = features::load_aliases(&state.cfg);
+    let feature_data = features::load_features(&state.cfg);
     for h in &mut hosts {
         let domain = h["domain"].as_str().unwrap_or_default().to_string();
         let upstream = h["upstream"].as_str().unwrap_or_default().to_string();
         h["cert_info"] = state.proxy.cert_info(&domain);
         h["upstream_status"] = proxy::Proxy::check_upstream(&upstream);
+        // ringkasan fitur OPNsense per host untuk UI (tanpa secret)
+        if h["security_headers"].is_null() {
+            h["security_headers"] = json!("off");
+        }
+        if h["upstreams"].is_null() {
+            h["upstreams"] = json!([]);
+        }
+        if h["mtls_mode"].is_null() {
+            h["mtls_mode"] = json!("off");
+        }
+        h["acl_count"] = json!(alias_data["acls"]
+            .as_array()
+            .map(|a| a.iter().filter(|x| x["host"].as_str() == Some(&domain)).count())
+            .unwrap_or(0));
+        h["exclusion_count"] = json!(feature_data["exclusions"]
+            .as_array()
+            .map(|a| a.iter().filter(|x| x["host"].as_str() == Some(&domain)).count())
+            .unwrap_or(0));
+        h["basic_auth_paths"] = json!(feature_data["basic_auth"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|x| x["host"].as_str() == Some(&domain))
+                    .filter_map(|x| x["path"].as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default());
     }
     Json(json!({"hosts": hosts, "ai_providers": proxy::ai_providers()})).into_response()
 }
@@ -1248,6 +1467,15 @@ struct HostForm {
     custom_config: String,
     #[serde(default = "default_on")]
     waf_mode: String,
+    // Fitur #5 (opsional; klien lama tidak mengirim = nilai lama utuh)
+    #[serde(default)]
+    security_headers: Option<String>,
+    #[serde(default)]
+    upstreams_text: Option<String>,
+    #[serde(default)]
+    upstream_tls_verify: Option<String>,
+    #[serde(default)]
+    upstream_sni: Option<String>,
 }
 fn default_http() -> String { "http".to_string() }
 fn default_true() -> String { "true".to_string() }
@@ -1264,31 +1492,48 @@ async fn api_hosts_save(
         Err(r) => return r,
     };
     let domain = form.domain.trim().to_lowercase();
-    // Audit keamanan: domain masuk ke server_name nginx — hanya charset
-    // hostname/wildcard, tanpa whitespace/control/;{} (injeksi config).
-    if domain.is_empty()
-        || !domain
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || ".-_*".contains(c))
-    {
+    // domain -> server_name, upstream -> proxy_pass, scheme -> proxy_pass:
+    // ketiganya divalidasi ketat (scheme sebelumnya TIDAK divalidasi sama
+    // sekali = injeksi config keluar blok server).
+    if !proxy::valid_domain(&domain) {
         return err(StatusCode::BAD_REQUEST, "Domain tidak valid.");
     }
-    if form.upstream.trim().is_empty()
-        || form
-            .upstream
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || ";{}".contains(c))
-    {
+    if !proxy::valid_upstream(form.upstream.trim()) {
         return err(
             StatusCode::BAD_REQUEST,
-            "Upstream wajib diisi (contoh: 192.168.1.10:3000).",
+            "Upstream tidak valid (contoh: 192.168.1.10:3000).",
         );
+    }
+    if !["http", "https"].contains(&form.scheme.trim().to_lowercase().as_str()) {
+        return err(StatusCode::BAD_REQUEST, "Scheme harus http/https.");
     }
     let waf_mode = if ["On", "DetectionOnly", "Off"].contains(&form.waf_mode.as_str()) {
         form.waf_mode.clone()
     } else {
         "On".to_string()
     };
+    // validasi paket proxy host (#5) sebelum menyentuh data
+    if let Some(preset) = &form.security_headers {
+        if !["off", "basic", "strict"].contains(&preset.trim()) {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "Preset security headers harus off/basic/strict.",
+            );
+        }
+    }
+    let parsed_upstreams = match &form.upstreams_text {
+        Some(text) => match features::parse_upstreams_text(text) {
+            Ok(list) => Some(list),
+            Err(msg) => return err(StatusCode::BAD_REQUEST, &msg),
+        },
+        None => None,
+    };
+    if let Some(sni) = &form.upstream_sni {
+        let sni = sni.trim();
+        if !sni.is_empty() && !proxy::valid_domain(sni) {
+            return err(StatusCode::BAD_REQUEST, "SNI upstream tidak valid.");
+        }
+    }
     let mut hosts = state.proxy.load_hosts();
     let existing_idx = hosts.iter().position(|h| h["domain"].as_str() == Some(&domain));
     let mut rec = match existing_idx {
@@ -1296,11 +1541,23 @@ async fn api_hosts_save(
         None => json!({"domain": domain, "ssl": {"enabled": false, "force": false}}),
     };
     rec["upstream"] = json!(form.upstream.trim());
-    rec["scheme"] = json!(form.scheme);
+    rec["scheme"] = json!(form.scheme.trim().to_lowercase());
     rec["websocket"] = json!(form.websocket == "true");
     rec["block_exploits"] = json!(form.block_exploits == "true");
     rec["custom_config"] = json!(form.custom_config);
     rec["waf_mode"] = json!(waf_mode);
+    if let Some(preset) = &form.security_headers {
+        rec["security_headers"] = json!(preset.trim());
+    }
+    if let Some(list) = parsed_upstreams {
+        rec["upstreams"] = json!(list);
+    }
+    if let Some(v) = &form.upstream_tls_verify {
+        rec["upstream_tls_verify"] = json!(v == "true");
+    }
+    if let Some(sni) = &form.upstream_sni {
+        rec["upstream_sni"] = json!(sni.trim());
+    }
     rec["updated"] = json!(now_iso());
     rec["upstream_status"] = proxy::Proxy::check_upstream(form.upstream.trim());
     if rec["ssl"].is_null() {
@@ -1314,10 +1571,21 @@ async fn api_hosts_save(
         Some(i) => hosts[i] = rec.clone(),
         None => hosts.push(rec.clone()),
     }
+    // simpan conf lama: rollback mengembalikan, bukan menghapus host
+    // yang sebelumnya jalan
+    let conf_path = state
+        .cfg
+        .waf_dir
+        .join("proxy-hosts")
+        .join(format!("{}.conf", proxy::slug(&domain)));
+    let old_conf = std::fs::read_to_string(&conf_path).ok();
     state.proxy.write_host_conf(&rec);
     let (ok, msg) = state.proxy.waf_test_config();
     if !ok {
-        state.proxy.remove_host_conf(&domain);
+        match old_conf {
+            Some(old) => write_text(&conf_path, &old, 0o644),
+            None => state.proxy.remove_host_conf(&domain),
+        }
         return err(
             StatusCode::BAD_REQUEST,
             &format!("Config nginx invalid, dibatalkan:\n{}", tail(&msg, 400)),
@@ -1371,6 +1639,23 @@ async fn api_hosts_delete(
         .collect();
     state.proxy.save_rl_rules(&rl_rules);
     state.proxy.regenerate_zones_file();
+    // bersihkan ACL/exclusion/basic-auth/jadwal host ini agar tidak
+    // ada referensi yatim (alias-nya sendiri tetap ada)
+    {
+        let _guard = features::lock();
+        let mut alias_data = features::load_aliases(&state.cfg);
+        if let Some(arr) = alias_data["acls"].as_array_mut() {
+            arr.retain(|a| a["host"].as_str() != Some(&domain));
+        }
+        features::save_aliases(&state.cfg, &alias_data);
+        let mut feature_data = features::load_features(&state.cfg);
+        for key in ["exclusions", "basic_auth", "schedules"] {
+            if let Some(arr) = feature_data[key].as_array_mut() {
+                arr.retain(|x| x["host"].as_str() != Some(&domain));
+            }
+        }
+        features::save_features(&state.cfg, &feature_data);
+    }
     let (_, msg) = state.proxy.waf_reload();
     audit_admin(
         &state.cfg,
@@ -1448,7 +1733,7 @@ async fn api_rl_save(
         "key_source": form.key_source,
         "rate": form.rate,
         "unit": if ["s", "m"].contains(&form.unit.as_str()) { form.unit.clone() } else { "s".to_string() },
-        "burst": if form.burst > 0 { form.burst } else { (form.rate * 2).max(1) },
+        "burst": if form.burst > 0 { form.burst } else { form.rate.saturating_mul(2).max(1) },
         "nodelay": form.nodelay == "true",
         "enabled": form.enabled == "true",
         "updated": now_iso(),
@@ -1462,14 +1747,8 @@ async fn api_rl_save(
         .load_hosts()
         .into_iter()
         .find(|h| h["domain"].as_str() == Some(&host_name));
-    let mut rules: Vec<Value> = state
-        .proxy
-        .load_rl_rules()
-        .into_iter()
-        .filter(|r| r["id"].as_str() != Some(&rid))
-        .collect();
-    rules.push(rec.clone());
-    state.proxy.save_rl_rules(&rules);
+    // cek host SEBELUM menyimpan: sebelumnya rule tetap persisten
+    // walau request ditolak 400
     let host_obj = match host_obj {
         Some(h) => h,
         None => {
@@ -1479,14 +1758,18 @@ async fn api_rl_save(
             )
         }
     };
+    let original_rules = state.proxy.load_rl_rules();
+    let mut rules: Vec<Value> = original_rules
+        .iter()
+        .filter(|r| r["id"].as_str() != Some(&rid))
+        .cloned()
+        .collect();
+    rules.push(rec.clone());
+    state.proxy.save_rl_rules(&rules);
     state.proxy.write_host_conf(&host_obj);
     let (tok, tmsg) = state.proxy.waf_test_config();
     if !tok {
-        let rules: Vec<Value> = rules
-            .into_iter()
-            .filter(|r| r["id"].as_str() != Some(&rid))
-            .collect();
-        state.proxy.save_rl_rules(&rules);
+        state.proxy.save_rl_rules(&original_rules);
         state.proxy.regenerate_zones_file();
         state.proxy.write_host_conf(&host_obj);
         return err(
@@ -1570,11 +1853,15 @@ async fn api_bot_toggle(
             &format!("Kategori '{}' tidak ditemukan di {}.", form.key, form.section),
         );
     }
+    let old_cfg = cfg.clone();
     cfg[&form.section][&form.key]["enabled"] = json!(form.enabled == "true");
     state.proxy.save_bot_config(&cfg);
     state.proxy.regenerate_bot_rule_file();
     let (tok, tmsg) = state.proxy.waf_test_config();
     if !tok {
+        // rollback: config rusak tidak boleh tertinggal di file
+        state.proxy.save_bot_config(&old_cfg);
+        state.proxy.regenerate_bot_rule_file();
         return err(
             StatusCode::BAD_REQUEST,
             &format!("Config nginx/ModSecurity invalid:\n{tmsg}"),
@@ -1601,11 +1888,14 @@ async fn api_bot_mode(
         return err(StatusCode::BAD_REQUEST, "Mode harus 'log' atau 'block'.");
     }
     let mut cfg = state.proxy.load_bot_config();
+    let old_cfg = cfg.clone();
     cfg["challenge_mode"] = json!(form.challenge_mode);
     state.proxy.save_bot_config(&cfg);
     state.proxy.regenerate_bot_rule_file();
     let (tok, tmsg) = state.proxy.waf_test_config();
     if !tok {
+        state.proxy.save_bot_config(&old_cfg);
+        state.proxy.regenerate_bot_rule_file();
         return err(
             StatusCode::BAD_REQUEST,
             &format!("Config nginx/ModSecurity invalid:\n{tmsg}"),
@@ -1701,7 +1991,10 @@ async fn api_ssl_le(
         return r;
     }
     let domain = form.domain.trim().to_lowercase();
-    let (ok, msg) = state.proxy.request_letsencrypt(&domain, &form.le_email);
+    if !proxy::valid_domain(&domain) {
+        return err(StatusCode::BAD_REQUEST, "Domain tidak valid.");
+    }
+    let (ok, msg) = state.proxy.request_letsencrypt(&domain, form.le_email.trim());
     if !ok {
         return err(StatusCode::BAD_REQUEST, &msg);
     }
@@ -1742,6 +2035,9 @@ async fn api_ssl_upload(
         return r;
     }
     let domain = form.domain.trim().to_lowercase();
+    if !proxy::valid_domain(&domain) {
+        return err(StatusCode::BAD_REQUEST, "Domain tidak valid.");
+    }
     let (ok, msg) = state
         .proxy
         .save_uploaded_cert(&domain, &form.cert_pem, &form.key_pem);
@@ -2073,6 +2369,12 @@ async fn api_streams_save(
         Some(i) => items[i] = rec.clone(),
         None => items.push(rec.clone()),
     }
+    let stream_conf = state
+        .cfg
+        .waf_dir
+        .join("streams.d")
+        .join(format!("{}.conf", proxy::slug(&name)));
+    let old_stream_conf = std::fs::read_to_string(&stream_conf).ok();
     if rec["enabled"].as_bool().unwrap_or(true) {
         state.proxy.write_stream_conf(&rec);
     } else {
@@ -2080,7 +2382,10 @@ async fn api_streams_save(
     }
     let (ok, msg) = state.proxy.stream_test_config();
     if !ok {
-        state.proxy.remove_stream_conf(&name);
+        match old_stream_conf {
+            Some(old) => write_text(&stream_conf, &old, 0o644),
+            None => state.proxy.remove_stream_conf(&name),
+        }
         return err(
             StatusCode::BAD_REQUEST,
             &format!("Config stream invalid:\n{}", tail(&msg, 400)),
@@ -2142,7 +2447,11 @@ fn tv_chan(cid: &str) -> Option<Value> {
         .find(|c| c["id"].as_str() == Some(cid))
 }
 
-fn tv_mode() -> String {
+fn tv_mode(cfg: &Config) -> String {
+    // Jadwal WIB kind=tv meng-override env saat jendelanya aktif.
+    if let Some(mode) = features::schedule_override(cfg, "tv", "*") {
+        return mode;
+    }
     let mode = env_or("TS_TV_MODE", "public").to_lowercase();
     if ["off", "public", "token"].contains(&mode.as_str()) {
         mode
@@ -2151,8 +2460,8 @@ fn tv_mode() -> String {
     }
 }
 
-fn tv_guard(headers: &HeaderMap, query_token: Option<&str>) -> Result<(), Response> {
-    match tv_mode().as_str() {
+fn tv_guard(cfg: &Config, headers: &HeaderMap, query_token: Option<&str>) -> Result<(), Response> {
+    match tv_mode(cfg).as_str() {
         "off" => Err(err(StatusCode::NOT_FOUND, "TV portal nonaktif")),
         "token" => {
             let expected = std::env::var("TS_TV_TOKEN").unwrap_or_default();
@@ -2172,36 +2481,77 @@ fn tv_guard(headers: &HeaderMap, query_token: Option<&str>) -> Result<(), Respon
 }
 
 /// Anti-SSRF proxy TV: hanya http/https ke IP publik global.
-fn validate_public_url(url: &str) -> Result<reqwest::Url, String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+///
+/// Audit independen: versi lama resolve untuk validasi lalu reqwest
+/// resolve lagi (TOCTOU DNS-rebinding), literal IPv6 gagal DNS karena
+/// host_str berkurung siku, dan IPv4-mapped IPv6 (::ffff:127.0.0.1)
+/// lolos klasifikasi global. Sekarang: resolve SEKALI, validasi semua
+/// alamat, lalu pin alamat itu ke client reqwest (resolve_to_addrs) —
+/// koneksi tidak bisa dibelokkan jawaban DNS kedua. TLS tetap
+/// memverifikasi sertifikat terhadap hostname.
+struct ResolvedPublic {
+    url: reqwest::Url,
+    host: String,
+    addrs: Vec<SocketAddr>,
+    is_ip_literal: bool,
+}
+
+fn resolve_public_url(url: &str) -> Result<ResolvedPublic, String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "URL tidak valid".to_string())?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         return Err("skema tidak diizinkan".to_string());
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("kredensial di URL tidak diizinkan".to_string());
     }
-    let host = parsed.host_str().ok_or("host kosong")?;
     let port = parsed
         .port_or_known_default()
         .ok_or("port tidak dikenal")?;
-    use std::net::ToSocketAddrs;
-    let infos: Vec<std::net::SocketAddr> = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| format!("DNS gagal: {e}"))?
-        .collect();
-    if infos.is_empty() {
+    // host_str IPv6 berkurung siku ("[::1]") — kupas sebelum parse;
+    // versi lama mengopernya ke DNS sehingga semua literal IPv6 gagal
+    let host_str = parsed.host_str().ok_or("host kosong")?;
+    let host_bare = host_str
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host_str);
+    let (host, addrs, is_ip_literal) = if let Ok(ip) = host_bare.parse::<std::net::IpAddr>() {
+        (
+            host_bare.to_string(),
+            vec![SocketAddr::new(ip, port)],
+            true,
+        )
+    } else {
+        use std::net::ToSocketAddrs;
+        let mut addrs: Vec<SocketAddr> = (host_bare, port)
+            .to_socket_addrs()
+            .map_err(|_| "DNS gagal".to_string())?
+            .collect();
+        addrs.sort();
+        addrs.dedup();
+        (host_bare.to_string(), addrs, false)
+    };
+    if addrs.is_empty() {
         return Err("DNS kosong".to_string());
     }
-    for info in infos {
-        if !is_global_ip(info.ip()) {
-            return Err(format!("alamat non-publik ditolak: {}", info.ip()));
+    for addr in &addrs {
+        if !is_global_ip(addr.ip()) {
+            return Err("alamat non-publik ditolak".to_string());
         }
     }
-    Ok(parsed)
+    Ok(ResolvedPublic {
+        url: parsed,
+        host,
+        addrs,
+        is_ip_literal,
+    })
+}
+
+#[cfg(test)]
+fn validate_public_url(url: &str) -> Result<reqwest::Url, String> {
+    resolve_public_url(url).map(|r| r.url)
 }
 
 fn is_global_ip(ip: std::net::IpAddr) -> bool {
-    // padanan ipaddress.ip_address(...).is_global
     match ip {
         std::net::IpAddr::V4(v4) => {
             !(v4.is_private()
@@ -2218,44 +2568,134 @@ fn is_global_ip(ip: std::net::IpAddr) -> bool {
                 || v4.octets()[0] >= 240)
         }
         std::net::IpAddr::V6(v6) => {
-            !(v6.is_loopback()
-                || v6.is_multicast()
-                || v6.is_unspecified()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00 // unique local
-                || (v6.segments()[0] & 0xffc0) == 0xfe80) // link local
+            // ::ffff:a.b.c.d (mapped) dan ::a.b.c.d (compatible):
+            // nilai sebagai IPv4-nya — loopback/privat di dalamnya tolak
+            if let Some(v4) = v6.to_ipv4() {
+                return is_global_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            // hanya global unicast 2000::/3
+            if seg[0] & 0xe000 != 0x2000 {
+                return false;
+            }
+            // rentang khusus di dalam 2000::/3
+            if seg[0] == 0x2001 && seg[1] == 0x0db8 {
+                return false; // dokumentasi
+            }
+            if seg[0] == 0x2001 && seg[1] == 0x0000 {
+                return false; // Teredo (IPv4 tertanam)
+            }
+            if seg[0] == 0x2001 && seg[1] == 0x0002 {
+                return false; // benchmarking
+            }
+            if seg[0] == 0x2001 && (0x0010..=0x002f).contains(&seg[1]) {
+                return false; // ORCHID / ORCHIDv2
+            }
+            if seg[0] == 0x2002 {
+                // 6to4: IPv4 tertanam di segmen 1-2
+                let v4 = std::net::Ipv4Addr::new(
+                    (seg[1] >> 8) as u8,
+                    (seg[1] & 0xff) as u8,
+                    (seg[2] >> 8) as u8,
+                    (seg[2] & 0xff) as u8,
+                );
+                return is_global_ip(std::net::IpAddr::V4(v4));
+            }
+            if seg[0] & 0xfff0 == 0x3ff0 {
+                return false; // 3fff::/20 dokumentasi
+            }
+            true
         }
     }
 }
 
 async fn tv_fetch(url: &str) -> Result<reqwest::Response, String> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut current = validate_public_url(url)?.to_string();
+    let mut current = url.to_string();
     for _ in 0..6 {
+        let target = current.clone();
+        // DNS sinkron di thread blocking, bukan worker async
+        let resolved = tokio::task::spawn_blocking(move || resolve_public_url(&target))
+            .await
+            .map_err(|_| "DNS gagal".to_string())??;
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(20))
+            .no_proxy();
+        if !resolved.is_ip_literal {
+            // pin hasil resolusi yang sudah divalidasi (anti rebinding)
+            builder = builder.resolve_to_addrs(&resolved.host, &resolved.addrs);
+        }
+        let client = builder.build().map_err(|e| e.without_url().to_string())?;
         let resp = client
-            .get(&current)
+            .get(resolved.url.clone())
             .header("User-Agent", "Mozilla/5.0 TurboShield-TV/1.0")
             .header("Accept", "*/*")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         if resp.status().is_redirection() {
             if let Some(loc) = resp.headers().get(header::LOCATION) {
-                let loc = loc.to_str().map_err(|e| e.to_string())?;
-                let next = reqwest::Url::parse(&current)
-                    .and_then(|base| base.join(loc))
-                    .map_err(|e| e.to_string())?;
-                // redirect ke alamat privat = tolak
-                current = validate_public_url(next.as_str())?.to_string();
+                let loc = loc.to_str().map_err(|_| "redirect tidak valid".to_string())?;
+                let next = resolved
+                    .url
+                    .join(loc)
+                    .map_err(|_| "redirect tidak valid".to_string())?;
+                // hop berikutnya divalidasi + di-pin ulang di loop
+                current = next.to_string();
                 continue;
             }
         }
         return Ok(resp);
     }
     Err("terlalu banyak redirect".to_string())
+}
+
+/// Content-Type upstream tidak boleh diteruskan apa adanya: URL publik
+/// yang mengembalikan text/html akan dieksekusi sebagai halaman di
+/// origin dashboard (XSS). Hanya tipe media yang aman diteruskan.
+fn safe_media_ctype(raw: &str) -> &'static str {
+    let ct = raw.split(';').next().unwrap_or_default().trim().to_lowercase();
+    match ct.as_str() {
+        "video/mp2t" => "video/MP2T",
+        "video/mp4" => "video/mp4",
+        "video/webm" => "video/webm",
+        "video/x-matroska" => "video/x-matroska",
+        "audio/mpeg" => "audio/mpeg",
+        "audio/mp4" => "audio/mp4",
+        "audio/aac" => "audio/aac",
+        "audio/ogg" => "audio/ogg",
+        "image/jpeg" => "image/jpeg",
+        "image/png" => "image/png",
+        "image/gif" => "image/gif",
+        "image/webp" => "image/webp",
+        "application/vnd.apple.mpegurl" | "application/x-mpegurl" => {
+            "application/vnd.apple.mpegurl"
+        }
+        "application/dash+xml" => "application/dash+xml",
+        "text/vtt" => "text/vtt",
+        _ if ct.starts_with("video/") => "application/octet-stream",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Baca body playlist dengan cap ukuran (sebelumnya text() tanpa batas
+/// = upstream jahat menghabiskan memori).
+async fn read_capped_text(resp: reqwest::Response, cap: usize) -> String {
+    use futures_util::StreamExt;
+    let mut stream = resp.bytes_stream();
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(bytes) => {
+                if buf.len() + bytes.len() > cap {
+                    return String::new();
+                }
+                buf.extend_from_slice(&bytes);
+            }
+            Err(_) => return String::new(),
+        }
+    }
+    String::from_utf8_lossy(&buf).to_string()
 }
 
 fn b64u(x: &str) -> String {
@@ -2321,19 +2761,24 @@ struct TvQuery {
     u: Option<String>,
 }
 
-async fn api_tv_channels(headers: HeaderMap, Query(q): Query<TvQuery>) -> Response {
-    if let Err(r) = tv_guard(&headers, q.token.as_deref()) {
+async fn api_tv_channels(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<TvQuery>,
+) -> Response {
+    if let Err(r) = tv_guard(&state.cfg, &headers, q.token.as_deref()) {
         return r;
     }
     Json(json!({"channels": tv_channels()})).into_response()
 }
 
 async fn api_tv_playlist(
+    State(state): State<AppState>,
     headers: HeaderMap,
     AxumPath(cid): AxumPath<String>,
     Query(q): Query<TvQuery>,
 ) -> Response {
-    if let Err(r) = tv_guard(&headers, q.token.as_deref()) {
+    if let Err(r) = tv_guard(&state.cfg, &headers, q.token.as_deref()) {
         return r;
     }
     let chan = match tv_chan(&cid) {
@@ -2350,7 +2795,7 @@ async fn api_tv_playlist(
             )
         }
     };
-    let txt = resp.text().await.unwrap_or_default();
+    let txt = read_capped_text(resp, 4 * 1024 * 1024).await;
     let parsed = reqwest::Url::parse(&url).ok();
     let is_dash = parsed
         .as_ref()
@@ -2360,21 +2805,24 @@ async fn api_tv_playlist(
     if is_dash {
         return Response::builder()
             .header(header::CONTENT_TYPE, "application/dash+xml")
+            .header("content-security-policy", "sandbox")
             .body(Body::from(txt))
             .unwrap();
     }
     Response::builder()
         .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
+        .header("content-security-policy", "sandbox")
         .body(Body::from(rewrite_playlist(&cid, &url, &txt)))
         .unwrap()
 }
 
 async fn api_tv_proxy(
+    State(state): State<AppState>,
     headers: HeaderMap,
     AxumPath(cid): AxumPath<String>,
     Query(q): Query<TvQuery>,
 ) -> Response {
-    if let Err(r) = tv_guard(&headers, q.token.as_deref()) {
+    if let Err(r) = tv_guard(&state.cfg, &headers, q.token.as_deref()) {
         return r;
     }
     if tv_chan(&cid).is_none() {
@@ -2410,18 +2858,22 @@ async fn api_tv_proxy(
         .unwrap_or(false)
         || ctype.to_lowercase().contains("mpegurl");
     if is_playlist {
-        let txt = resp.text().await.unwrap_or_default();
+        let txt = read_capped_text(resp, 4 * 1024 * 1024).await;
         return Response::builder()
             .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
+            .header("content-security-policy", "sandbox")
             .body(Body::from(rewrite_playlist(&cid, &url, &txt)))
             .unwrap();
     }
     use futures_util::StreamExt;
     let stream = resp
         .bytes_stream()
-        .map(|chunk| chunk.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)));
+        .map(|chunk| chunk.map_err(std::io::Error::other));
     Response::builder()
-        .header(header::CONTENT_TYPE, ctype)
+        // ctype upstream disaring: text/html dari URL publik tidak
+        // boleh dieksekusi di origin dashboard
+        .header(header::CONTENT_TYPE, safe_media_ctype(&ctype))
+        .header("content-security-policy", "sandbox")
         .body(Body::from_stream(stream))
         .unwrap()
 }
@@ -2431,7 +2883,7 @@ async fn tv_page(
     headers: HeaderMap,
     Query(q): Query<TvQuery>,
 ) -> Response {
-    if let Err(r) = tv_guard(&headers, q.token.as_deref()) {
+    if let Err(r) = tv_guard(&state.cfg, &headers, q.token.as_deref()) {
         return r;
     }
     static_file(&state, "tv.html")
@@ -2636,6 +3088,7 @@ async fn main() {
     }
     let state = AppState {
         store: Arc::new(ThreatStore::new(&cfg.data_dir)),
+        analytics: Arc::new(analytics::Analytics::new(&cfg.data_dir)),
         proxy: Arc::new(proxy::Proxy::new(cfg.clone())),
         cfg: cfg.clone(),
         worker: Arc::new(Mutex::new(WorkerState::default())),
@@ -2692,6 +3145,61 @@ async fn main() {
             "/api/security-engines/crowdsec/reload",
             post(api_security_engines_reload),
         )
+        // Fitur OPNsense #1: aliases + IP ACL
+        .route(
+            "/api/aliases",
+            get(features_api::api_aliases_list).post(features_api::api_aliases_save),
+        )
+        .route("/api/aliases/delete", post(features_api::api_aliases_delete))
+        .route("/api/aliases/lookup", get(features_api::api_aliases_lookup))
+        .route("/api/aliases/refresh", post(features_api::api_aliases_refresh))
+        .route(
+            "/api/aliases/quick-block",
+            post(features_api::api_aliases_quick_block),
+        )
+        .route("/api/acl", post(features_api::api_acl_save))
+        .route("/api/acl/delete", post(features_api::api_acl_delete))
+        // #2: analitik trafik sah
+        .route("/api/analytics", get(features_api::api_analytics))
+        .route(
+            "/api/analytics/ingest",
+            post(features_api::api_analytics_ingest),
+        )
+        // #3: CRS exclusion + DetectionOnly per host
+        .route(
+            "/api/crs-exclusions",
+            get(features_api::api_exclusions_list)
+                .post(features_api::api_exclusions_save),
+        )
+        .route(
+            "/api/crs-exclusions/delete",
+            post(features_api::api_exclusions_delete),
+        )
+        .route(
+            "/api/crs-exclusions/host-mode",
+            post(features_api::api_exclusions_host_mode),
+        )
+        // #4: live view SSE
+        .route("/api/threats/live", get(features_api::api_threats_live))
+        // #5: paket proxy host
+        .route("/api/proxy-extras", get(features_api::api_proxy_extras))
+        .route("/api/schedules", post(features_api::api_schedules_save))
+        .route("/api/schedules/delete", post(features_api::api_schedules_delete))
+        .route("/api/basic-auth", post(features_api::api_basic_auth_save))
+        .route(
+            "/api/basic-auth/delete",
+            post(features_api::api_basic_auth_delete),
+        )
+        .route(
+            "/api/internal/basic-auth",
+            get(features_api::api_internal_basic_auth),
+        )
+        .route("/api/mtls", post(features_api::api_mtls_save))
+        .route("/api/health-history", get(features_api::api_health_history))
+        .route(
+            "/api/health-history/probe",
+            post(features_api::api_health_probe),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             security_middleware,
@@ -2721,6 +3229,32 @@ mod tests {
         assert!(validate_public_url("file:///etc/passwd").is_err());
         assert!(validate_public_url("https://user:pass@8.8.8.8/x").is_err());
         assert!(validate_public_url("https://8.8.8.8/x").is_ok());
+        // trik parsing IPv4
+        assert!(validate_public_url("http://2130706433/x").is_err());
+        assert!(validate_public_url("http://0x7f000001/x").is_err());
+        assert!(validate_public_url("http://0177.0.0.1/x").is_err());
+        assert!(validate_public_url("http://127.1/x").is_err());
+        assert!(validate_public_url("http://100.64.0.1/x").is_err());
+        // IPv6 literal + mapped/compatible/6to4 berisi IPv4 privat
+        assert!(validate_public_url("http://[::1]/x").is_err());
+        assert!(validate_public_url("http://[::ffff:127.0.0.1]/x").is_err());
+        assert!(validate_public_url("http://[::ffff:7f00:1]/x").is_err());
+        assert!(validate_public_url("http://[::ffff:10.0.0.1]/x").is_err());
+        assert!(validate_public_url("http://[::127.0.0.1]/x").is_err());
+        assert!(validate_public_url("http://[2002:7f00:1::]/x").is_err());
+        assert!(validate_public_url("http://[fe80::1]/x").is_err());
+        assert!(validate_public_url("http://[fd00::1]/x").is_err());
+        assert!(validate_public_url("http://[2001:db8::1]/x").is_err());
+        assert!(validate_public_url("http://[2606:4700:4700::1111]/x").is_ok());
+        assert!(validate_public_url("http://[::ffff:8.8.8.8]/x").is_ok());
+    }
+
+    #[test]
+    fn tv_ctype_sanitized() {
+        assert_eq!(safe_media_ctype("text/html; charset=utf-8"), "application/octet-stream");
+        assert_eq!(safe_media_ctype("image/svg+xml"), "application/octet-stream");
+        assert_eq!(safe_media_ctype("video/mp2t"), "video/MP2T");
+        assert_eq!(safe_media_ctype("video/mp4"), "video/mp4");
     }
 
     #[test]

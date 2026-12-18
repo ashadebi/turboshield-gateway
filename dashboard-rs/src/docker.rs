@@ -49,8 +49,10 @@ impl Docker {
         stream
             .write_all(req.as_bytes())
             .map_err(|e| e.to_string())?;
+        // cap respons daemon (exec/logs) agar tidak menghabiskan memori
         let mut raw = Vec::new();
         stream
+            .take(32 * 1024 * 1024)
             .read_to_end(&mut raw)
             .map_err(|e| e.to_string())?;
         // pisah header/body
@@ -86,7 +88,7 @@ impl Docker {
     /// docker inspect container -> JSON (atau None bila tidak ada).
     pub fn inspect(&self, name: &str) -> Option<Value> {
         let (status, value) = self
-            .request_json("GET", &format!("/containers/{name}/json"), None, 10)
+            .request_json("GET", &format!("/containers/{}/json", enc_seg(name)), None, 10)
             .ok()?;
         if status == 200 {
             Some(value)
@@ -125,7 +127,7 @@ impl Docker {
         });
         let (status, value) = match self.request_json(
             "POST",
-            &format!("/containers/{container}/exec"),
+            &format!("/containers/{}/exec", enc_seg(container)),
             Some(&create),
             10,
         ) {
@@ -145,7 +147,7 @@ impl Docker {
         let start = json!({"Detach": false, "Tty": false});
         let (_, bytes) = match self.request(
             "POST",
-            &format!("/exec/{exec_id}/start"),
+            &format!("/exec/{}/start", enc_seg(&exec_id)),
             Some(&start),
             timeout_secs,
         ) {
@@ -154,7 +156,7 @@ impl Docker {
         };
         let output = demux(&bytes);
         let code = self
-            .request_json("GET", &format!("/exec/{exec_id}/json"), None, 10)
+            .request_json("GET", &format!("/exec/{}/json", enc_seg(&exec_id)), None, 10)
             .ok()
             .and_then(|(_, v)| v["ExitCode"].as_i64())
             .unwrap_or(-1);
@@ -167,7 +169,7 @@ impl Docker {
     pub fn start_container(&self, name: &str) -> Result<String, String> {
         let (status, value) = self.request_json(
             "POST",
-            &format!("/containers/{name}/start"),
+            &format!("/containers/{}/start", enc_seg(name)),
             None,
             30,
         )?;
@@ -186,7 +188,7 @@ impl Docker {
 
     pub fn stop_container(&self, name: &str) -> Result<String, String> {
         let (status, value) =
-            self.request_json("POST", &format!("/containers/{name}/stop"), None, 30)?;
+            self.request_json("POST", &format!("/containers/{}/stop", enc_seg(name)), None, 30)?;
         match status {
             204 => Ok("stopped".to_string()),
             304 => Ok("already stopped".to_string()),
@@ -232,16 +234,16 @@ impl Docker {
             };
         }
         let id = value["Id"].as_str().unwrap_or_default().to_string();
-        let _ = self.request_json("POST", &format!("/containers/{id}/start"), None, 30);
+        let _ = self.request_json("POST", &format!("/containers/{}/start", enc_seg(&id)), None, 30);
         let code = self
-            .request_json("POST", &format!("/containers/{id}/wait"), None, timeout_secs)
+            .request_json("POST", &format!("/containers/{}/wait", enc_seg(&id)), None, timeout_secs)
             .ok()
             .and_then(|(_, v)| v["StatusCode"].as_i64())
             .unwrap_or(-1);
         let logs = self
             .request(
                 "GET",
-                &format!("/containers/{id}/logs?stdout=1&stderr=1"),
+                &format!("/containers/{}/logs?stdout=1&stderr=1", enc_seg(&id)),
                 None,
                 15,
             )
@@ -249,7 +251,7 @@ impl Docker {
             .unwrap_or_default();
         let _ = self.request_json(
             "DELETE",
-            &format!("/containers/{id}?force=1"),
+            &format!("/containers/{}?force=1", enc_seg(&id)),
             None,
             15,
         );
@@ -273,6 +275,20 @@ impl Docker {
         }
         String::new()
     }
+}
+
+/// Percent-encode satu segmen path Docker API. Nama container berasal
+/// dari env, exec/container id dari respons daemon — keduanya tidak
+/// boleh bisa menyisipkan "/" atau ".." ke path API.
+fn enc_seg(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// Stream exec/logs Docker: frame 8 byte (stream type + ukuran BE).
@@ -326,6 +342,13 @@ mod tests {
         raw.extend_from_slice(&[2, 0, 0, 0, 0, 0, 0, 3]);
         raw.extend_from_slice(b"err");
         assert_eq!(demux(&raw), "helloerr");
+    }
+
+    #[test]
+    fn enc_seg_blocks_path_injection() {
+        assert_eq!(enc_seg("ts-waf"), "ts-waf");
+        assert_eq!(enc_seg("../../containers/x"), "..%2F..%2Fcontainers%2Fx");
+        assert_eq!(enc_seg("a b?force=1"), "a%20b%3Fforce%3D1");
     }
 
     #[test]

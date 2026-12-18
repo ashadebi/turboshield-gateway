@@ -112,9 +112,16 @@ impl Proxy {
     pub fn render_host_conf(&self, h: &Value) -> String {
         let dom = h["domain"].as_str().unwrap_or_default();
         let slug = slug(dom);
-        let scheme = h["scheme"].as_str().unwrap_or("http");
+        // scheme masuk ke proxy_pass — whitelist, jangan percaya file/form
+        let scheme = match h["scheme"].as_str().unwrap_or("http") {
+            "https" => "https",
+            _ => "http",
+        };
         let up = h["upstream"].as_str().unwrap_or_default();
-        let up_host = format!("{scheme}://{up}");
+        // Fitur #5: upstream multi-server (group) bila daftar diisi,
+        // selain itu target tunggal lama persis (paritas render).
+        let (upstream_block, upstream_target) = crate::features::upstream_block(h);
+        let up_host = format!("{scheme}://{upstream_target}");
         let ws = h["websocket"].as_bool().unwrap_or(true);
         let block_exploits = h["block_exploits"].as_bool().unwrap_or(true);
         let custom = h["custom_config"].as_str().unwrap_or_default();
@@ -126,20 +133,47 @@ impl Proxy {
         let upstream_dead = !upstream_status["ok"].as_bool().unwrap_or(false);
         let ssl_on = h["ssl"]["enabled"].as_bool().unwrap_or(false);
         let force_ssl = h["ssl"]["force"].as_bool().unwrap_or(false) && ssl_on;
-        let waf_mode = h["waf_mode"].as_str().unwrap_or("On");
+        // Jadwal WIB bisa meng-override mode WAF host ini (fitur #5);
+        // worker me-render ulang saat jendela jadwal berubah.
+        let waf_mode_owned = crate::features::effective_waf_mode(
+            &self.cfg,
+            dom,
+            h["waf_mode"].as_str().unwrap_or("On"),
+        );
+        let waf_mode = waf_mode_owned.as_str();
 
         let waf_lines = if waf_mode == "Off" {
             "    modsecurity off;\n".to_string()
         } else {
+            // Fitur #3: CRS exclusion per host/path menyusul engine.
             format!(
-                "    modsecurity on;\n    modsecurity_rules 'SecRuleEngine {}';\n",
+                "    modsecurity on;\n    modsecurity_rules 'SecRuleEngine {}';\n{}",
                 if waf_mode == "DetectionOnly" {
                     "DetectionOnly"
                 } else {
                     "On"
-                }
+                },
+                crate::features::exclusion_lines(&self.cfg, dom)
             )
         };
+        let header_preset = h["security_headers"].as_str().unwrap_or("off");
+        let basic_auth = crate::features::basic_auth_lines(&self.cfg, dom);
+        let server_acl = self.acl_lines_for(dom, "/", "    ");
+        // Header tambahan ke upstream: user basic-auth + identitas
+        // sertifikat klien mTLS (kosong bila fitur tidak aktif).
+        let mut identity_lines = String::new();
+        if !basic_auth.is_empty() {
+            identity_lines +=
+                "        proxy_set_header X-Authenticated-User $ts_auth_user;\n";
+        }
+        if matches!(h["mtls_mode"].as_str(), Some("on") | Some("optional")) {
+            identity_lines += "        proxy_set_header X-Client-Cert-Verify $ssl_client_verify;\n        proxy_set_header X-Client-Cert-DN $ssl_client_s_dn;\n";
+        }
+        let extra_lines = format!(
+            "{}{}",
+            identity_lines,
+            crate::features::upstream_tls_lines(h, "        ")
+        );
         let ws_lines = if ws {
             "        proxy_set_header Upgrade $http_upgrade;\n\
              \x20       proxy_set_header Connection $connection_upgrade;\n"
@@ -163,7 +197,7 @@ impl Proxy {
                  \x20       proxy_set_header X-Real-IP $remote_addr;\n\
                  \x20       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
                  \x20       proxy_set_header X-Forwarded-Proto $scheme;\n\
-                 {ws_lines}"
+                 {ws_lines}{extra_lines}"
             )
         };
         let common_loc = format!(
@@ -194,17 +228,24 @@ impl Proxy {
         );
         let acme_loc = "    location /.well-known/acme-challenge/ {\n        root /var/www/acme;\n    }\n";
 
-        let mut conf = format!("# TurboShield managed host: {dom}\n");
+        let dom_comment: String = dom.chars().filter(|c| !c.is_control()).collect();
+        let mut conf = format!("# TurboShield managed host: {dom_comment}\n");
+        conf += &upstream_block;
         conf += "server {\n";
         conf += "    listen 8080;\n";
         conf += &format!("    server_name {dom};\n");
+        conf += "    access_log /var/log/turboshield/access.log ts_access;\n";
         conf += &waf_lines;
+        conf += &crate::features::security_header_lines(header_preset, false);
+        conf += &server_acl;
+        conf += &basic_auth;
         conf += acme_loc;
         conf += &exploit_lines;
         if force_ssl {
             conf += "    location / { return 301 https://$host$request_uri; }\n";
         } else {
-            conf += &self.render_rl_locations(dom, &ws_lines, &up_host);
+            conf += &self.render_rl_locations(dom, &ws_lines, &up_host, &extra_lines);
+            conf += &self.render_acl_path_locations(dom, &proxy_body);
             conf += &common_loc;
         }
         if !custom.trim().is_empty() {
@@ -218,14 +259,20 @@ impl Proxy {
             conf += "server {\n";
             conf += "    listen 8443 ssl;\n";
             conf += &format!("    server_name {dom};\n");
+            conf += "    access_log /var/log/turboshield/access.log ts_access;\n";
             conf += &waf_lines;
+            conf += &crate::features::security_header_lines(header_preset, true);
+            conf += &server_acl;
+            conf += &basic_auth;
+            conf += &crate::features::mtls_lines(h);
             conf += &format!("    ssl_certificate /etc/nginx/certs/{slug}/fullchain.pem;\n");
             conf += &format!("    ssl_certificate_key /etc/nginx/certs/{slug}/privkey.pem;\n");
             conf += "    ssl_protocols TLSv1.2 TLSv1.3;\n";
             conf += "    ssl_prefer_server_ciphers off;\n";
             conf += acme_loc;
             conf += &exploit_lines;
-            conf += &self.render_rl_locations(dom, &ws_lines, &up_host);
+            conf += &self.render_rl_locations(dom, &ws_lines, &up_host, &extra_lines);
+            conf += &self.render_acl_path_locations(dom, &proxy_body);
             conf += &common_loc;
             if !custom.trim().is_empty() {
                 for line in custom.lines() {
@@ -242,7 +289,15 @@ impl Proxy {
         self.regenerate_zones_file();
         let path = self.proxy_dir().join(format!("{}.conf", slug(dom)));
         let _ = std::fs::create_dir_all(self.proxy_dir());
-        write_text(&path, &self.render_host_conf(h), 0o644);
+        let conf = self.render_host_conf(h);
+        // Conf berisi token auth_request basic-auth tidak boleh
+        // world-readable; master nginx (root) tetap bisa membaca.
+        let mode = if conf.contains("X-TS-Auth-Token") {
+            0o600
+        } else {
+            0o644
+        };
+        write_text(&path, &conf, mode);
     }
 
     pub fn remove_host_conf(&self, domain: &str) {
@@ -252,6 +307,15 @@ impl Proxy {
     // ---------------- SSL ----------------
 
     pub fn request_letsencrypt(&self, domain: &str, email: &str) -> (bool, String) {
+        // domain dipakai sebagai argumen certbot DAN komponen path
+        // le_live.join(domain): tanpa validasi, "../../etc" membaca
+        // pasangan cert/key di luar direktori LE.
+        if !valid_domain(domain) || domain.starts_with('*') {
+            return (false, "Domain tidak valid untuk Let's Encrypt.".to_string());
+        }
+        if !email.is_empty() && !valid_email(email) {
+            return (false, "Email Let's Encrypt tidak valid.".to_string());
+        }
         let dest = self.certs_dir().join(slug(domain));
         let _ = std::fs::create_dir_all(&dest);
         let waf_host = self.docker().host_path_of("/waf");
@@ -311,7 +375,7 @@ impl Proxy {
             let _ = std::fs::copy(&fc, dest.join("fullchain.pem"));
             let _ = std::fs::copy(&pk, dest.join("privkey.pem"));
             chmod(&dest.join("fullchain.pem"), 0o644);
-            chmod(&dest.join("privkey.pem"), 0o644);
+            chmod(&dest.join("privkey.pem"), 0o600);
             return (true, "Sertifikat Let's Encrypt berhasil diterbitkan.".to_string());
         }
         let tail: String = r
@@ -347,7 +411,7 @@ impl Proxy {
             );
         }
         write_text(&dest.join("fullchain.pem"), cert_pem, 0o644);
-        write_text(&dest.join("privkey.pem"), key_pem, 0o644);
+        write_text(&dest.join("privkey.pem"), key_pem, 0o600);
         (true, "Sertifikat berhasil diunggah.".to_string())
     }
 
@@ -386,8 +450,11 @@ impl Proxy {
     }
 
     pub fn regenerate_zones_file(&self) {
-        let mut lines =
-            String::from("# TurboShield — rate-limit zones (auto-generated, jangan edit manual)\n");
+        let mut lines = String::from(
+            "# TurboShield — rate-limit zones (auto-generated, jangan edit manual)\n\
+             # Format access log terstruktur untuk analitik trafik (fitur OPNsense #2).\n\
+             log_format ts_access '$remote_addr\t$time_iso8601\t$host\t$request_method\t$request_uri\t$status\t$body_bytes_sent\t$request_time';\n",
+        );
         for r in self.load_rl_rules() {
             if !r["enabled"].as_bool().unwrap_or(true) {
                 continue;
@@ -403,7 +470,66 @@ impl Proxy {
         write_text(&self.zones_file(), &lines, 0o644);
     }
 
-    fn render_rl_locations(&self, domain: &str, ws_lines: &str, up_host: &str) -> String {
+    /// Direktif ACL untuk host+path tertentu (kosong bila tidak ada /
+    /// jadwal ACL sedang off). Error resolve alias = fail-closed.
+    fn acl_lines_for(&self, domain: &str, path: &str, indent: &str) -> String {
+        if crate::features::acl_schedule_off(&self.cfg, domain) {
+            return String::new();
+        }
+        let data = crate::features::load_aliases(&self.cfg);
+        match crate::features::acl_for(&data, domain, path) {
+            Some(acl) => crate::features::acl_directives(&data, acl, indent)
+                .unwrap_or_else(|_| {
+                    format!("{indent}# TurboShield ACL error: alias tidak bisa di-resolve, fail-closed\n{indent}deny all;\n")
+                }),
+            None => String::new(),
+        }
+    }
+
+    /// Location tambahan untuk ACL path != "/" yang tidak punya
+    /// rate-limit location sendiri (bila punya, ACL menyatu di sana).
+    fn render_acl_path_locations(&self, domain: &str, proxy_body: &str) -> String {
+        if crate::features::acl_schedule_off(&self.cfg, domain) {
+            return String::new();
+        }
+        let data = crate::features::load_aliases(&self.cfg);
+        let rl_paths: Vec<String> = self
+            .load_rl_rules()
+            .iter()
+            .filter(|r| r["host"].as_str() == Some(domain))
+            .filter_map(|r| r["path_prefix"].as_str().map(String::from))
+            .collect();
+        let mut out = String::new();
+        if let Some(acls) = data["acls"].as_array() {
+            for acl in acls {
+                let path = acl["path"].as_str().unwrap_or("/");
+                if acl["host"].as_str() != Some(domain)
+                    || path == "/"
+                    || !acl["enabled"].as_bool().unwrap_or(true)
+                    || rl_paths.iter().any(|p| p == path)
+                    || !crate::features::valid_path_prefix(path)
+                {
+                    continue;
+                }
+                let directives = crate::features::acl_directives(&data, acl, "        ")
+                    .unwrap_or_else(|_| {
+                        "        # TurboShield ACL error: fail-closed\n        deny all;\n".to_string()
+                    });
+                out += &format!(
+                    "    location {path} {{\n{directives}        client_max_body_size 0;\n{proxy_body}    }}\n"
+                );
+            }
+        }
+        out
+    }
+
+    fn render_rl_locations(
+        &self,
+        domain: &str,
+        ws_lines: &str,
+        up_host: &str,
+        extra_lines: &str,
+    ) -> String {
         let mut out = String::new();
         for r in self.load_rl_rules() {
             if r["host"].as_str() != Some(domain) || !r["enabled"].as_bool().unwrap_or(true) {
@@ -416,8 +542,9 @@ impl Proxy {
             } else {
                 ""
             };
+            let acl_lines = self.acl_lines_for(domain, r["path_prefix"].as_str().unwrap_or("/"), "        ");
             out += &format!(
-                "    location {} {{\n\
+                "    location {} {{\n{acl_lines}\
                  \x20       limit_req zone={} burst={burst}{nodelay};\n\
                  \x20       limit_req_status 429;\n\
                  \x20       client_max_body_size 0;\n\
@@ -427,7 +554,7 @@ impl Proxy {
                  \x20       proxy_set_header X-Real-IP $remote_addr;\n\
                  \x20       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
                  \x20       proxy_set_header X-Forwarded-Proto $scheme;\n\
-                 {ws_lines}\
+                 {ws_lines}{extra_lines}\
                  \x20   }}\n",
                 r["path_prefix"].as_str().unwrap_or("/"),
                 zone_name(&r)
@@ -475,8 +602,9 @@ impl Proxy {
                 }
                 lines += &format!(
                     "SecRule REQUEST_HEADERS:User-Agent \"@pm {}\" \
-                     \"id:{idx},phase:1,pass,nolog,tag:'turboshield/bot-allow/{key}',skipAfter:TS_BOT_END\"\n",
-                    pm_pattern(e)
+                     \"id:{idx},phase:1,pass,nolog,tag:'turboshield/bot-allow/{}',skipAfter:TS_BOT_END\"\n",
+                    pm_pattern(e),
+                    bot_key(key)
                 );
                 idx += 1;
             }
@@ -489,8 +617,10 @@ impl Proxy {
                 }
                 lines += &format!(
                     "SecRule REQUEST_HEADERS:User-Agent \"@pm {}\" \
-                     \"id:{idx},phase:1,deny,status:403,log,msg:'TurboShield Bot-Block: {key}',tag:'turboshield/bot-block/{key}'\"\n",
-                    pm_pattern(e)
+                     \"id:{idx},phase:1,deny,status:403,log,msg:'TurboShield Bot-Block: {}',tag:'turboshield/bot-block/{}'\"\n",
+                    pm_pattern(e),
+                    bot_key(key),
+                    bot_key(key)
                 );
                 idx += 1;
             }
@@ -505,14 +635,18 @@ impl Proxy {
                 if challenge_deny {
                     lines += &format!(
                         "SecRule REQUEST_HEADERS:User-Agent \"@pm {}\" \
-                         \"id:{idx},phase:1,deny,status:403,log,msg:'TurboShield Bot-Challenge(block): {key}',tag:'turboshield/bot-challenge/{key}'\"\n",
-                        pm_pattern(e)
+                         \"id:{idx},phase:1,deny,status:403,log,msg:'TurboShield Bot-Challenge(block): {}',tag:'turboshield/bot-challenge/{}'\"\n",
+                        pm_pattern(e),
+                        bot_key(key),
+                        bot_key(key)
                     );
                 } else {
                     lines += &format!(
                         "SecRule REQUEST_HEADERS:User-Agent \"@pm {}\" \
-                         \"id:{idx},phase:1,pass,log,msg:'TurboShield Bot-Challenge(log): {key}',tag:'turboshield/bot-challenge/{key}'\"\n",
-                        pm_pattern(e)
+                         \"id:{idx},phase:1,pass,log,msg:'TurboShield Bot-Challenge(log): {}',tag:'turboshield/bot-challenge/{}'\"\n",
+                        pm_pattern(e),
+                        bot_key(key),
+                        bot_key(key)
                     );
                 }
                 idx += 1;
@@ -580,6 +714,86 @@ impl Proxy {
 
 fn self_proxy_dir(cfg: &Config) -> PathBuf {
     cfg.waf_dir.join("proxy-hosts")
+}
+
+/// Hostname valid untuk server_name/certbot/path: label alnum-_ dipisah
+/// titik, wildcard hanya sebagai prefix "*.", tanpa label kosong/"..".
+pub fn valid_domain(d: &str) -> bool {
+    let d = d.trim();
+    if d.is_empty() || d.len() > 253 {
+        return false;
+    }
+    let body = d.strip_prefix("*.").unwrap_or(d);
+    if body.is_empty() || body.contains('*') {
+        return false;
+    }
+    body.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+pub fn valid_email(e: &str) -> bool {
+    let e = e.trim();
+    !e.is_empty()
+        && e.len() <= 254
+        && !e.starts_with('-')
+        && e.chars().all(|c| !c.is_whitespace() && !c.is_control())
+        && e.split_once('@').map(|(a, b)| !a.is_empty() && b.contains('.')).unwrap_or(false)
+}
+
+/// Upstream proxy host: hostname/IP[:port] atau [IPv6]:port. Menolak
+/// $variable, #komentar, /path, @userinfo, quote — semua masuk
+/// proxy_pass nginx.
+pub fn valid_upstream(u: &str) -> bool {
+    let u = u.trim();
+    if u.is_empty() || u.len() > 255 {
+        return false;
+    }
+    let (host, port) = if let Some(rest) = u.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((h, tail)) => {
+                if h.parse::<std::net::Ipv6Addr>().is_err() {
+                    return false;
+                }
+                (h, tail.strip_prefix(':'))
+            }
+            None => return false,
+        }
+    } else {
+        match u.rsplit_once(':') {
+            Some((h, p)) if !h.contains(':') => (h, Some(p)),
+            _ => (u, None),
+        }
+    };
+    if let Some(p) = port {
+        match p.parse::<u32>() {
+            Ok(n) if (1..=65535).contains(&n) => {}
+            _ => return false,
+        }
+    }
+    !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-_:".contains(c))
+        && !host.starts_with(['.', '-'])
+}
+
+fn bot_key(key: &str) -> String {
+    key.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 pub fn slug(s: &str) -> String {
@@ -650,7 +864,7 @@ pub fn validate_rl_rule(rule: &Value) -> Result<(), String> {
     // path_prefix masuk ke location nginx — tolak injeksi config
     if path_prefix
         .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || ";{}".contains(c))
+        .any(|c| c.is_whitespace() || c.is_control() || ";{}$#\"'\\`".contains(c))
     {
         return Err("Path mengandung karakter tidak valid.".to_string());
     }
@@ -663,8 +877,13 @@ pub fn validate_rl_rule(rule: &Value) -> Result<(), String> {
     {
         return Err("Nama header/cookie/API-key wajib diisi untuk scope ini.".to_string());
     }
-    if rule["rate"].as_i64().unwrap_or(0) <= 0 {
-        return Err("Rate harus angka > 0.".to_string());
+    let rate = rule["rate"].as_i64().unwrap_or(0);
+    if !(1..=1_000_000).contains(&rate) {
+        return Err("Rate harus 1-1000000.".to_string());
+    }
+    let burst = rule["burst"].as_i64().unwrap_or(0);
+    if !(0..=1_000_000).contains(&burst) {
+        return Err("Burst harus 0-1000000.".to_string());
     }
     if !["s", "m"].contains(&rule["unit"].as_str().unwrap_or_default()) {
         return Err("Unit harus 's' (detik) atau 'm' (menit).".to_string());
@@ -678,7 +897,13 @@ fn pm_pattern(entry: &Value) -> String {
         .map(|arr| {
             arr.iter()
                 .filter_map(Value::as_str)
-                .map(|t| t.chars().filter(|c| !c.is_control() && *c != '"').collect::<String>())
+                .map(|t| {
+                        // backslash di akhir pola meng-escape quote penutup
+                        // SecRule -> injeksi struktur rule; buang \ " '
+                        t.chars()
+                            .filter(|c| !c.is_control() && !matches!(c, '"' | '\'' | '\\'))
+                            .collect::<String>()
+                    })
                 .collect::<Vec<_>>()
                 .join(" ")
         })
@@ -728,7 +953,15 @@ pub fn render_stream(s: &Value) -> String {
         if udp { " udp" } else { "" }
     );
     let mut lines = vec![
-        format!("# TurboShield managed stream: {}", s["name"].as_str().unwrap_or_default()),
+        format!(
+            "# TurboShield managed stream: {}",
+            s["name"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+        ),
         "server {".to_string(),
         format!("    listen {listen};"),
         format!(
@@ -758,6 +991,14 @@ pub fn validate_stream(
     let upstream_host = upstream_host.trim().to_string();
     if name.is_empty() {
         return Err("Nama stream wajib diisi.".to_string());
+    }
+    // name masuk komentar config; newline = injeksi blok server stream
+    if name.chars().count() > 64
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " -_.".contains(c))
+    {
+        return Err("Nama stream hanya huruf/angka/spasi/-_. (maks 64).".to_string());
     }
     if protocol != "tcp" && protocol != "udp" {
         return Err("Protocol harus tcp/udp.".to_string());
@@ -820,6 +1061,10 @@ pub fn masked(cfg: &Value) -> Value {
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
+        // env proxy (HTTP_PROXY dll) tidak boleh membelokkan panggilan
+        // ber-token (Telegram/AI/LibreNMS) ke proxy tak dikenal
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .unwrap_or_default()
 }
@@ -962,6 +1207,28 @@ mod tests {
         assert_eq!(slug("../etc"), "_etc");
         assert_eq!(slug("a..b"), "a_b");
         assert_eq!(slug("Example.COM"), "example.com");
+    }
+
+    #[test]
+    fn validators_reject_config_injection() {
+        assert!(valid_domain("app.example.id"));
+        assert!(valid_domain("*.example.id"));
+        assert!(!valid_domain("../../etc"));
+        assert!(!valid_domain("a..b"));
+        assert!(!valid_domain("-evil.id"));
+        assert!(!valid_domain("a.id; } server {"));
+        assert!(valid_upstream("192.168.1.10:3000"));
+        assert!(valid_upstream("backend.local:8080"));
+        assert!(valid_upstream("[::1]:8080"));
+        assert!(!valid_upstream("127.0.0.1:8181; }"));
+        assert!(!valid_upstream("$host:80"));
+        assert!(!valid_upstream("evil.com#@127.0.0.1:80"));
+        assert!(!valid_upstream("127.0.0.1:99999"));
+        assert!(!valid_email("--config-dir=/tmp/x"));
+        assert!(valid_email("admin@example.id"));
+        assert!(validate_stream("x\nserver { listen 1; }", 1935, "tcp", "127.0.0.1", 1936).is_err());
+        let e = json!({"ua": ["foo\\", "a\"b"]});
+        assert_eq!(pm_pattern(&e), "foo ab");
     }
 
     #[test]

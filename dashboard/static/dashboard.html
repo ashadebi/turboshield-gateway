@@ -145,12 +145,14 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <div class="nav" id="nav">
     <div class="sec">Utama</div>
     <a data-p="dash" class="active">📊 Dashboard</a>
+    <a data-p="analytics">📈 Analitik Trafik</a>
     <div class="sec">Keamanan</div>
     <a data-p="waf">🛡️ WAF &amp; Security</a>
     <a data-p="engines">🧩 Security Engines</a>
     <a data-p="threats">🚨 Threat Log</a>
     <a data-p="ratelimit">⏱️ Rate Limiting</a>
     <a data-p="botprotect">🤖 Bot Protection</a>
+    <a data-p="aliases">🧱 Aliases &amp; ACL</a>
     <div class="sec">Jaringan</div>
     <a data-p="proxy">🌐 Proxy &amp; Routing</a>
     <a data-p="streams">🔀 Streams</a>
@@ -207,6 +209,93 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
     </div>
   </div>
 
+
+  <!-- ANALITIK TRAFIK (Insight) -->
+  <div class="page" id="p-analytics">
+    <div class="panel"><h3>📈 Analitik Trafik Sah (access log)</h3>
+      <p style="color:var(--mut);font-size:13px">Request, status, bytes, top talker IP &amp; URI per proxy host dari access log nginx (rollup menit/jam/hari). Access log dirotasi otomatis oleh worker.</p>
+      <div class="filter-bar">
+        <div class="fld"><label>Rentang</label><select id="an-hours"><option value="1">1 jam</option><option value="24" selected>24 jam</option><option value="168">7 hari</option><option value="720">30 hari</option><option value="2160">90 hari</option></select></div>
+        <div class="fld"><label>Proxy Host</label><select id="an-host"><option value="">Semua host</option></select></div>
+        <button class="save" onclick="loadAnalytics()">🔍 Terapkan</button>
+        <button class="save secondary" onclick="ingestAnalytics()">♻️ Ingest Log Sekarang</button>
+      </div>
+      <div class="logstat" id="an-logstat"><span>Memuat…</span></div>
+      <div class="cards" style="margin-top:12px">
+        <div class="stat b"><div class="lbl">📥 Requests</div><div class="num" id="an-req">–</div><div class="sub" id="an-rps"></div></div>
+        <div class="stat g"><div class="lbl">💾 Bytes Terkirim</div><div class="num" id="an-bytes">–</div></div>
+        <div class="stat a"><div class="lbl">⚠️ Error 5xx</div><div class="num" id="an-5xx">–</div></div>
+        <div class="stat r"><div class="lbl">🚫 Error 4xx</div><div class="num" id="an-4xx">–</div></div>
+      </div>
+      <div style="position:relative"><canvas id="chart-analytics" height="200" style="background:var(--lav);border-radius:12px"></canvas>
+      <div id="chart-analytics-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada data access log pada rentang ini</div></div>
+      <div class="msg" id="an-msg"></div>
+    </div>
+    <div class="panel" style="margin-top:16px"><h3>🌐 Per Proxy Host</h3>
+      <table><thead><tr><th>Host</th><th>Requests</th><th>Rata-rata RPS</th><th>Bytes</th><th>4xx</th><th>5xx</th></tr></thead>
+      <tbody id="an-hosts-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+    </div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="panel"><h3>🎯 Top Talker IP (by bytes)</h3><div class="toplist" id="an-top-ips"></div></div>
+      <div class="panel"><h3>🔗 Top URI (by bytes, tanpa query)</h3><div class="toplist" id="an-top-uris"></div></div>
+    </div>
+  </div>
+
+  <!-- ALIASES & ACL -->
+  <div class="page" id="p-aliases">
+    <div class="panel"><h3>🧱 Aliases (grup IP) <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openAliasForm()">➕ Tambah Alias</button></h3>
+      <p style="color:var(--mut);font-size:13px">Grup IP/CIDR manual atau URL-table threat feed (Spamhaus DROP, bogon) yang di-refresh berkala. Entri mendukung exclusion <code>!203.0.113.66</code> dan nesting <code>@alias_lain</code>.</p>
+      <table><thead><tr><th>Nama</th><th>Tipe</th><th>Entri</th><th>Feed</th><th>Dipakai Di</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="aliases-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <div class="filter-bar" style="margin-top:12px">
+        <div class="fld"><label>Cek IP masuk alias / kena ACL apa</label><input id="al-lookup-ip" placeholder="contoh: 203.0.113.66"/></div>
+        <button class="save secondary" onclick="lookupAlias()">🔍 Cek IP</button>
+      </div>
+      <div class="msg" id="al-lookup-msg"></div>
+      <div class="msg" id="aliases-msg"></div>
+    </div>
+    <div class="panel" id="alias-form" style="display:none;margin-top:16px">
+      <h3 id="alias-form-title">➕ Tambah Alias</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Nama (huruf kecil/angka/_/-)</label><input id="al-name" placeholder="contoh: blocklist"/></div>
+        <div><label>Deskripsi</label><input id="al-desc" placeholder="opsional"/></div>
+        <div><label>Tipe</label><select id="al-kind" onchange="aliasKindChanged()"><option value="manual">Manual (daftar CIDR)</option><option value="urltable">URL-table (threat feed)</option></select></div>
+        <div><label><input type="checkbox" id="al-enabled" checked style="width:auto"> Aktif</label></div>
+      </div>
+      <div id="al-feed-wrap" style="display:none">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div><label>Preset feed</label><select id="al-preset"><option value="">— URL custom —</option><option value="spamhaus_drop">Spamhaus DROP</option><option value="spamhaus_edrop">Spamhaus EDROP</option><option value="bogon_v4">Team Cymru Bogon IPv4</option><option value="bogon_v6">Team Cymru Bogon IPv6</option></select></div>
+          <div><label>Refresh tiap (jam)</label><input id="al-refresh" type="number" min="1" max="168" value="12"/></div>
+        </div>
+        <label>URL feed custom (http/https publik; kosong bila pakai preset)</label>
+        <input id="al-url" placeholder="https://contoh.id/blocklist.txt"/>
+      </div>
+      <label>Entri manual (satu per baris: IP/CIDR, <code>!IP</code> exclusion, <code>@alias</code> nesting)</label>
+      <textarea id="al-entries" rows="6" class="mono" placeholder="203.0.113.0/24&#10;!203.0.113.66&#10;2001:db8:1::/48"></textarea>
+      <div style="margin-top:12px"><button class="save" onclick="saveAlias()">💾 Simpan Alias</button>
+      <button class="save" style="background:var(--lav);color:var(--navy)" onclick="document.getElementById('alias-form').style.display='none'">Batal</button></div>
+      <div class="msg" id="alias-msg"></div>
+    </div>
+    <div class="panel" style="margin-top:16px"><h3>🚦 IP ACL per Proxy Host/Path <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openAclForm()">➕ Tambah ACL</button></h3>
+      <p style="color:var(--mut);font-size:13px"><b>Blocklist</b>: IP di alias ditolak, sisanya lolos. <b>Allow-only</b>: hanya IP di alias yang lolos (mis. panel hanya dari IP kantor). ACL path spesifik meng-override ACL host (<code>/</code>).</p>
+      <table><thead><tr><th>Host</th><th>Path</th><th>Mode</th><th>Alias</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="acls-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+    </div>
+    <div class="panel" id="acl-form" style="display:none;margin-top:16px">
+      <h3>➕ Tambah / Ubah ACL</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Proxy Host</label><select id="acl-host"></select></div>
+        <div><label>Path ( / = seluruh host)</label><input id="acl-path" value="/"/></div>
+        <div><label>Mode</label><select id="acl-mode"><option value="block">Blocklist (tolak isi alias)</option><option value="allow">Allow-only (hanya isi alias)</option></select></div>
+        <div><label>Alias</label><select id="acl-alias"></select></div>
+      </div>
+      <label style="margin-top:10px"><input type="checkbox" id="acl-enabled" checked style="width:auto"> Aktif</label>
+      <div style="margin-top:12px"><button class="save" onclick="saveAcl()">💾 Simpan &amp; Reload WAF</button>
+      <button class="save" style="background:var(--lav);color:var(--navy)" onclick="document.getElementById('acl-form').style.display='none'">Batal</button></div>
+      <div class="msg" id="acl-msg"></div>
+    </div>
+  </div>
+
   <!-- WAF -->
   <div class="page" id="p-waf">
     <div class="panel">
@@ -228,6 +317,27 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <textarea id="custom" rows="12" class="mono"></textarea>
       <button class="save" onclick="saveCustom()">💾 Simpan Custom Rules &amp; Reload</button>
       <div class="msg" id="custom-msg"></div>
+  
+    <div class="panel" style="margin-top:16px">
+      <h3>🧩 CRS Rule Exclusion per Host/Path + DetectionOnly per Host</h3>
+      <p style="color:var(--mut);font-size:13px">Nonaktifkan rule CRS tertentu untuk host/path yang false-positive (klik rule-id di Threat Log untuk mengisi form ini), dan atur mode WAF per host (DetectionOnly = learning mode, catat saja).</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:14px;align-items:end">
+        <div><label>Proxy Host</label><select id="ex-host-mode-host"></select></div>
+        <div><label>Mode WAF host</label><select id="ex-host-mode"><option value="On">🟢 On — Blocking</option><option value="DetectionOnly">🟡 DetectionOnly — learning</option><option value="Off">🔴 Off</option></select></div>
+        <button class="save" onclick="saveHostMode()">💾 Terapkan Mode</button>
+      </div>
+      <div class="msg" id="ex-mode-msg"></div>
+      <table style="margin-top:14px"><thead><tr><th>Host</th><th>Path</th><th>Rule-ID</th><th>Catatan</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="exclusions-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <h4 style="font-size:14px;margin:16px 0 8px">➕ Tambah Exclusion</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Proxy Host</label><select id="ex-host"></select></div>
+        <div><label>Path ( / = seluruh host)</label><input id="ex-path" value="/"/></div>
+        <div><label>Rule-ID CRS (pisah koma)</label><input id="ex-rules" placeholder="contoh: 942100, 949110"/></div>
+        <div><label>Catatan</label><input id="ex-note" placeholder="alasan false-positive"/></div>
+      </div>
+      <button class="save" onclick="saveExclusion()">💾 Simpan Exclusion &amp; Reload</button>
+      <div class="msg" id="ex-msg"></div>
     </div>
   </div>
 
@@ -249,6 +359,19 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
 
   <!-- THREATS -->
   <div class="page" id="p-threats">
+
+    <div class="panel" style="margin-bottom:16px"><h3>🔴 Live View (realtime SSE) <span class="pill off" id="live-pill">berhenti</span></h3>
+      <div class="filter-bar">
+        <div class="fld"><label>Kategori</label><select id="live-cat"><option value="">Semua</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
+        <div class="fld"><label>IP</label><input id="live-ip" placeholder="opsional"/></div>
+        <div class="fld"><label>Host</label><input id="live-host" placeholder="opsional"/></div>
+        <button class="save" id="live-btn" onclick="toggleLive()">▶️ Mulai Live</button>
+        <button class="save secondary" onclick="document.getElementById('live-tbl').innerHTML=''">🧹 Bersihkan</button>
+      </div>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Host / URI</th><th>Kategori</th><th>Rule-ID (klik = exclusion)</th><th>Aksi</th></tr></thead>
+      <tbody id="live-tbl"><tr><td colspan="6" style="color:var(--mut)">Klik “Mulai Live” untuk streaming event ancaman baru (maks 100 baris ditampilkan).</td></tr></tbody></table>
+    </div>
+
     <div class="panel"><h3>🚨 Threat Log Lengkap</h3>
       <div class="filter-bar">
         <div class="fld"><label>Cari (IP / URI)</label><input id="th-q" placeholder="contoh: 1.2.3.4 atau /wp-admin"/></div>
@@ -262,7 +385,7 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
         <button class="save secondary" onclick="exportThreats('json')">⬇ JSON</button>
       </div>
       <p style="color:var(--mut);font-size:12px;margin-bottom:10px" id="threats-total"></p>
-      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule</th></tr></thead>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Method</th><th>Host / URI</th><th>Kategori</th><th>Severity</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule / Rule-ID</th><th>Aksi</th></tr></thead>
       <tbody id="threats-tbl"></tbody></table>
       <div class="pager">
         <button class="save secondary" id="th-prev" onclick="threatPrev()">← Sebelumnya</button>
@@ -373,8 +496,8 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
   <div class="page" id="p-proxy">
     <div class="panel">
       <h3>🌐 Proxy Hosts <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openHostForm()">➕ Tambah Host</button></h3>
-      <table><thead><tr><th>Domain</th><th>Upstream</th><th>WAF</th><th>SSL</th><th>WS</th><th>Aksi</th></tr></thead>
-      <tbody id="hosts-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <table><thead><tr><th>Domain</th><th>Upstream</th><th>WAF</th><th>SSL</th><th>WS</th><th>Fitur</th><th>Aksi</th></tr></thead>
+      <tbody id="hosts-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
     </div>
 
     <!-- Form add/edit host -->
@@ -399,6 +522,15 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
           </div>
         </div>
       </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Preset Security Headers</label>
+          <select id="f-headers"><option value="off">Off</option><option value="basic">Basic (nosniff, frame, referrer, permissions)</option><option value="strict">Strict (+ HSTS di SSL, CSP)</option></select></div>
+        <div><label>SNI upstream (bila verifikasi TLS aktif)</label><input id="f-sni" placeholder="kosong = Host request"/></div>
+      </div>
+      <label style="margin-top:10px"><input type="checkbox" id="f-tls-verify" style="width:auto"> Verifikasi sertifikat TLS upstream (proxy_ssl_verify, scheme https)</label>
+      <label>Upstream tambahan / load balancing (satu per baris: <code>host:port [weight] [max_fails] [fail_timeout_detik]</code>; kosong = upstream tunggal di atas)</label>
+      <textarea id="f-upstreams" rows="3" class="mono" placeholder="10.0.0.1:3000 2 3 10&#10;10.0.0.2:3000 1 3 10"></textarea>
       <label>Custom Nginx Config (opsional — disisipkan dalam server block)</label>
       <textarea id="f-custom" rows="5" class="mono" placeholder="# contoh:&#10;proxy_read_timeout 300s;&#10;add_header X-Custom yes;"></textarea>
       <div style="margin-top:14px">
@@ -431,6 +563,55 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
       <div class="msg" id="ssl-msg"></div>
       <div style="margin-top:12px"><button class="save" style="background:var(--lav);color:var(--navy)" onclick="document.getElementById('ssl-panel').style.display='none'">Tutup</button></div>
     </div>
+    <div class="panel" style="margin-top:16px">
+      <h3>🔐 Basic Auth &amp; mTLS per Host/Path</h3>
+      <p style="color:var(--mut);font-size:13px">Basic auth diverifikasi backend dashboard via <code>auth_request</code> (password hanya hash PBKDF2). mTLS: upload CA, klien wajib sertifikat (mode on) atau opsional; DN diteruskan ke upstream sebagai <code>X-Client-Cert-DN</code>.</p>
+      <table><thead><tr><th>Host</th><th>Path</th><th>User</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="basicauth-tbl"><tr><td colspan="5" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
+        <div><label>Proxy Host</label><select id="ba-host"></select></div>
+        <div><label>Path</label><input id="ba-path" value="/"/></div>
+        <div><label>Username</label><input id="ba-user" placeholder="contoh: operator"/></div>
+        <div><label>Password (min 12 karakter)</label><input id="ba-pass" type="password" autocomplete="new-password"/></div>
+      </div>
+      <button class="save" onclick="saveBasicAuth()">💾 Simpan Basic Auth &amp; Reload</button>
+      <div class="msg" id="ba-msg"></div>
+      <h4 style="font-size:14px;margin:18px 0 8px">🪪 mTLS Client Certificate</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><label>Proxy Host (SSL harus aktif)</label><select id="mtls-host"></select></div>
+        <div><label>Mode</label><select id="mtls-mode"><option value="off">Off</option><option value="on">On — wajib sertifikat klien</option><option value="optional">Optional — terima bila ada</option></select></div>
+      </div>
+      <label>CA Certificate (PEM; kosongkan bila sudah pernah upload)</label>
+      <textarea id="mtls-ca" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+      <button class="save" onclick="saveMtls()">💾 Simpan mTLS &amp; Reload</button>
+      <div class="msg" id="mtls-msg"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h3>🕐 Schedules (jendela waktu WIB)</h3>
+      <p style="color:var(--mut);font-size:13px">Mode WAF / ACL / TV portal hanya berlaku pada jendela waktu tertentu (mis. DetectionOnly jam kerja, blocking penuh malam). Worker mengevaluasi tiap menit dan me-reload WAF saat transisi. Jendela boleh melewati tengah malam (22:00–06:00).</p>
+      <table><thead><tr><th>Nama</th><th>Host</th><th>Jenis</th><th>Nilai</th><th>Hari</th><th>Jam WIB</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="schedules-tbl"><tr><td colspan="8" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
+        <div><label>Nama jadwal</label><input id="sch-name" placeholder="contoh: blocking-malam"/></div>
+        <div><label>Host (* = semua; TV abaikan host)</label><select id="sch-host"></select></div>
+        <div><label>Jenis</label><select id="sch-kind" onchange="scheduleKindChanged()"><option value="waf_mode">Mode WAF</option><option value="acl">IP ACL on/off</option><option value="tv">TV portal</option></select></div>
+        <div><label>Nilai saat jendela aktif</label><select id="sch-value"></select></div>
+        <div><label>Hari (1=Senin … 7=Minggu, pisah koma)</label><input id="sch-days" value="1,2,3,4,5"/></div>
+        <div style="display:flex;gap:10px"><div style="flex:1"><label>Mulai</label><input id="sch-start" value="22:00"/></div><div style="flex:1"><label>Selesai</label><input id="sch-end" value="06:00"/></div></div>
+      </div>
+      <button class="save" onclick="saveSchedule()">💾 Simpan Jadwal</button>
+      <div class="msg" id="sch-msg"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h3>💓 Health History &amp; Quality Upstream <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="probeHealth()">🔌 Probe Sekarang</button></h3>
+      <p style="color:var(--mut);font-size:13px">Probe TCP berkala (worker tiap 5 menit) per upstream: latency rata-rata/maks dan loss % 24 jam terakhir — membedakan masalah WAF vs backend.</p>
+      <table><thead><tr><th>Host</th><th>Upstream</th><th>Status Terakhir</th><th>Sampel</th><th>Loss</th><th>Latency Rata-rata</th><th>Latency Maks</th><th>Terakhir (WIB)</th></tr></thead>
+      <tbody id="health-tbl2"><tr><td colspan="8" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <div class="msg" id="health-msg"></div>
+    </div>
+
   </div>
 
 
@@ -548,12 +729,12 @@ details.rawlog pre{background:var(--lav);border:1px solid var(--line);border-rad
 <script>
 let chartCat=null;let chartTrend=null;let threatPage=0;let threatTotalRows=0;
 const nav=document.getElementById('nav');
-const titles={dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'};
+const titles={dash:'Dashboard',analytics:'Analitik Trafik',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',aliases:'Aliases & ACL',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'};
 nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
   document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active');
   const p=a.dataset.p;document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
   document.getElementById('p-'+p).classList.add('active');document.getElementById('ptitle').textContent=titles[p];
-  if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();
+  if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();if(p==='aliases')loadAliases();if(p==='analytics')loadAnalytics();
 });
 function badge(c){const m={sqli:'SQL Injection',xss:'XSS',rce:'RCE',lfi:'LFI/Traversal',anomaly:'Anomaly'};
   const cls=['sqli','xss','rce','lfi','anomaly'].includes(c)?c:'def';return `<span class="badge ${cls}">${esc(m[c]||c)}</span>`;}
@@ -588,7 +769,8 @@ function renderTopList(elId,obj,clickable){
   const entries=Object.entries(obj||{});
   if(!entries.length){el.innerHTML='<p style="color:var(--mut);font-size:13px;margin:0">Belum ada data.</p>';return;}
   const max=Math.max(...entries.map(e=>e[1]),1);
-  el.innerHTML=entries.map(([k,v])=>`<div class="row ${clickable?'clickable':''}" ${clickable?`onclick="filterByIp('${esc(k)}')" title="Filter Threat Log untuk IP ini"`:''}><span class="lbl mono" title="${esc(k)}">${esc(k)}</span><span class="bar"><i style="width:${Math.round(v/max*100)}%"></i></span><span class="val">${fmtNum(v)}×</span></div>`).join('');
+  el.innerHTML=entries.map(([k,v])=>`<div class="row ${clickable?'clickable':''}" ${clickable?`data-ip="${esc(k)}" title="Filter Threat Log untuk IP ini"`:''}><span class="lbl mono" title="${esc(k)}">${esc(k)}</span><span class="bar"><i style="width:${Math.round(v/max*100)}%"></i></span><span class="val">${fmtNum(v)}×</span></div>`).join('');
+  if(clickable)el.querySelectorAll('[data-ip]').forEach(d=>d.addEventListener('click',()=>filterByIp(d.dataset.ip)));
 }
 function filterByIp(ip){
   document.querySelector('.nav a[data-p="threats"]').click();
@@ -672,6 +854,7 @@ async function loadWaf(){
   setPill(j.engine_mode);setToggle(j.engine_mode);
   const cr=await fetch('/api/custom-rules');const cj=await cr.json();
   document.getElementById('custom').value=cj.content||'';
+  loadExclusions();
 }
 let curMode='On';
 function setToggle(m){curMode=m;document.querySelectorAll('#mode-toggle .opt').forEach(o=>o.classList.toggle('on',o.dataset.m===m));}
@@ -726,7 +909,7 @@ async function loadThreats(){
   const size=Number(document.getElementById('th-pagesize').value||50);
   const params=threatParams();
   params.set('limit',size);params.set('offset',threatPage*size);
-  t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">Memuat…</td></tr>';
+  t.innerHTML='<tr><td colspan="9" style="color:var(--mut)">Memuat…</td></tr>';
   try{
     const r=await fetch('/api/threats?'+params.toString());
     if(r.status===401){location.href='/';return;}
@@ -739,12 +922,13 @@ async function loadThreats(){
     document.getElementById('th-next').disabled=(threatPage+1)*size>=threatTotalRows;
     if(!j.threats.length){
       const filtered=params.has('q')||params.has('category')||params.has('ip')||params.has('since');
-      t.innerHTML='<tr><td colspan="8" style="color:var(--mut)">'+(filtered?'Tidak ada hasil untuk filter ini. <a href="#" onclick="resetThreatFilters();return false">Reset filter</a>':'Belum ada serangan tercatat. 🎉')+'</td></tr>';
+      t.innerHTML='<tr><td colspan="9" style="color:var(--mut)">'+(filtered?'Tidak ada hasil untuk filter ini. <a href="#" onclick="resetThreatFilters();return false">Reset filter</a>':'Belum ada serangan tercatat. 🎉')+'</td></tr>';
       return;
     }
-    t.innerHTML=j.threats.map(x=>`<tr><td class="mono" title="${esc(x.time||'')}">${esc(fmtWIB(x.time))}</td><td class="mono">${esc(x.ip)}</td><td class="hide-mobile">${esc(x.method)}</td><td class="mono" title="${esc((x.host?x.host+' ':'')+(x.uri||''))}">${esc(x.host?x.host+' ':'')}${esc((x.uri||'').slice(0,70))}</td><td>${x.categories.map(badge).join(' ')}</td><td>${sevBadge(x.severity)}</td><td class="mono"><span class="pill">×${fmtNum(x.count||1)}</span></td><td class="mono hide-mobile" style="font-size:11px" title="${esc((x.messages||[]).join('; '))}">${esc((x.messages||[]).join('; ').slice(0,90))}${x.rule_ids&&x.rule_ids.length?'<br><span style="color:var(--mut)">rule '+esc(x.rule_ids.join(', '))+'</span>':''}</td></tr>`).join('');
+    t.innerHTML=j.threats.map(x=>`<tr><td class="mono" title="${esc(x.time||'')}">${esc(fmtWIB(x.time))}</td><td class="mono">${esc(x.ip)}</td><td class="hide-mobile">${esc(x.method)}</td><td class="mono" title="${esc((x.host?x.host+' ':'')+(x.uri||''))}">${esc(x.host?x.host+' ':'')}${esc((x.uri||'').slice(0,70))}</td><td>${x.categories.map(badge).join(' ')}</td><td>${sevBadge(x.severity)}</td><td class="mono"><span class="pill">×${fmtNum(x.count||1)}</span></td><td class="mono hide-mobile" style="font-size:11px" title="${esc((x.messages||[]).join('; '))}">${esc((x.messages||[]).join('; ').slice(0,90))}${x.rule_ids&&x.rule_ids.length?'<br>'+x.rule_ids.map(rid=>`<button class="save secondary" style="padding:1px 7px;margin:1px;font-size:11px" data-rule-id="${esc(rid)}" data-rule-host="${esc(x.host||'')}" data-rule-uri="${esc(x.uri||'')}" title="Buat CRS exclusion untuk rule ini">rule ${esc(rid)}</button>`).join(' '):''}</td><td><button class="save" style="padding:3px 9px;margin:0;background:#fde8e8;color:#c0392b" data-block-ip="${esc(x.ip)}" title="Tambah IP ke alias blocklist">🚫 Blokir IP</button></td></tr>`).join('');
+    bindThreatButtons(t);
   }catch(e){
-    t.innerHTML='<tr><td colspan="8" style="color:var(--red)">Gagal memuat Threat Log: '+esc(e.message)+' <a href="#" onclick="loadThreats();return false">Coba lagi</a></td></tr>';
+    t.innerHTML='<tr><td colspan="9" style="color:var(--red)">Gagal memuat Threat Log: '+esc(e.message)+' <a href="#" onclick="loadThreats();return false">Coba lagi</a></td></tr>';
   }
 }
 async function loadLogStatus(){
@@ -831,7 +1015,8 @@ async function loadHosts(){
   AI_PROVIDERS=j.ai_providers||{};
   HOSTS=j.hosts||[];
   const t=document.getElementById('hosts-tbl');
-  if(!HOSTS.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada proxy host. Klik "Tambah Host".</td></tr>';return;}
+  if(!HOSTS.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada proxy host. Klik "Tambah Host".</td></tr>';return;}
+  loadProxyExtras();
   t.innerHTML=HOSTS.map((h,idx)=>{
     const ssl=h.ssl&&h.ssl.enabled;
     const wm=h.waf_mode||'On';
@@ -844,6 +1029,14 @@ async function loadHosts(){
       <td>${wafBadge}</td>
       <td>${ssl?'<span class="pill">🔒 aktif</span>':'<span class="pill off">tidak</span>'}</td>
       <td>${h.websocket?'✓':'–'}</td>
+      <td style="font-size:12px">${[
+        h.acl_count?('🧱 ACL×'+h.acl_count):'',
+        h.exclusion_count?('🧩 excl×'+h.exclusion_count):'',
+        (h.basic_auth_paths||[]).length?('🔐 basic-auth'):'',
+        h.mtls_mode&&h.mtls_mode!=='off'?('🪪 mTLS '+esc(h.mtls_mode)):'',
+        h.security_headers&&h.security_headers!=='off'?('🛡️ hdr '+esc(h.security_headers)):'',
+        (h.upstreams||[]).length?('⚖️ '+h.upstreams.length+' upstream'):'',
+      ].filter(Boolean).join('<br>')||'–'}</td>
       <td>
         <button class="save" style="padding:4px 10px;margin:0" onclick="editHost(${idx})">✏️</button>
         <button class="save" style="padding:4px 10px;margin:0;background:var(--blue);color:#fff" onclick="openSSL(${idx})">🔒 SSL</button>
@@ -856,6 +1049,8 @@ function openHostForm(){editingDomain=null;document.getElementById('host-form-ti
   document.getElementById('f-domain').disabled=false;
   document.getElementById('f-scheme').value='http';document.getElementById('f-waf').value='Off';
   document.getElementById('f-ws').checked=true;document.getElementById('f-exploit').checked=true;document.getElementById('f-forcessl').checked=false;
+  document.getElementById('f-headers').value='off';document.getElementById('f-upstreams').value='';
+  document.getElementById('f-tls-verify').checked=false;document.getElementById('f-sni').value='';
   document.getElementById('host-form').style.display='block';document.getElementById('host-msg').className='msg';}
 function closeHostForm(){document.getElementById('host-form').style.display='none';}
 function editHost(idx){const h=HOSTS[idx];if(!h)return;editingDomain=h.domain;
@@ -866,12 +1061,20 @@ function editHost(idx){const h=HOSTS[idx];if(!h)return;editingDomain=h.domain;
   document.getElementById('f-ws').checked=!!h.websocket;document.getElementById('f-exploit').checked=!!h.block_exploits;
   document.getElementById('f-forcessl').checked=!!(h.ssl&&h.ssl.force);
   document.getElementById('f-custom').value=h.custom_config||'';
+  document.getElementById('f-headers').value=h.security_headers||'off';
+  document.getElementById('f-upstreams').value=(h.upstreams||[]).map(u=>[u.addr,u.weight,u.max_fails,u.fail_timeout].join(' ')).join('\n');
+  document.getElementById('f-tls-verify').checked=!!h.upstream_tls_verify;
+  document.getElementById('f-sni').value=h.upstream_sni||'';
   document.getElementById('host-form').style.display='block';document.getElementById('host-msg').className='msg';}
 async function saveHost(){
   const b=new URLSearchParams({domain:document.getElementById('f-domain').value,upstream:document.getElementById('f-upstream').value,
     scheme:document.getElementById('f-scheme').value,websocket:document.getElementById('f-ws').checked,
     block_exploits:document.getElementById('f-exploit').checked,force_ssl:document.getElementById('f-forcessl').checked,
     waf_mode:document.getElementById('f-waf').value,
+    security_headers:document.getElementById('f-headers').value,
+    upstreams_text:document.getElementById('f-upstreams').value,
+    upstream_tls_verify:document.getElementById('f-tls-verify').checked,
+    upstream_sni:document.getElementById('f-sni').value,
     custom_config:document.getElementById('f-custom').value});
   const m=document.getElementById('host-msg');
   try{const r=await post('/api/proxy-hosts',b);
@@ -1117,6 +1320,412 @@ async function saveTG(){const m=document.getElementById('tg-msg');
     await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Telegram tersimpan.';loadIntegrations();
   }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
 
+
+// ============ FITUR OPNsense: aliases/ACL/analitik/exclusion/live/paket host ============
+let ALIASES=[];let ACLS=[];let EXCLUSIONS=[];let SCHEDULES=[];let BASICAUTH=[];let chartAnalytics=null;
+function fillHostSelect(id,hosts,includeStar){
+  const sel=document.getElementById(id);if(!sel)return;
+  const cur=sel.value;
+  sel.innerHTML=(includeStar?'<option value="*">* (semua host)</option>':'')+
+    (hosts.length?hosts.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join(''):'<option value="">(belum ada proxy host)</option>');
+  if(cur)sel.value=cur;
+}
+function bindThreatButtons(scope){
+  scope.querySelectorAll('[data-block-ip]').forEach(b=>b.addEventListener('click',()=>quickBlock(b.dataset.blockIp)));
+  scope.querySelectorAll('[data-rule-id]').forEach(b=>b.addEventListener('click',()=>openExclusionFor(b.dataset.ruleHost,b.dataset.ruleUri,b.dataset.ruleId)));
+}
+async function quickBlock(ip){
+  if(!ip||!confirm('Blokir IP '+ip+'? IP ditambah ke alias "blocklist" (ACL mode block yang memakai alias itu langsung berlaku).'))return;
+  try{
+    const r=await post('/api/aliases/quick-block',new URLSearchParams({ip}));
+    const j=await r.json();
+    alert((r.ok?'✅ ':'⚠️ ')+(j.message||j.detail||''));
+  }catch(e){alert('Error: '+e.message);}
+}
+function openExclusionFor(host,uri,ruleId){
+  document.querySelector('.nav a[data-p="waf"]').click();
+  setTimeout(()=>{
+    const path=(uri||'/').split('?')[0]||'/';
+    if(host)document.getElementById('ex-host').value=host;
+    document.getElementById('ex-path').value=path;
+    document.getElementById('ex-rules').value=ruleId;
+    document.getElementById('ex-note').value='dari Threat Log';
+    document.getElementById('exclusions-tbl').scrollIntoView({behavior:'smooth'});
+  },350);
+}
+// ---- Aliases & ACL ----
+async function loadAliases(){
+  const r=await fetch('/api/aliases');if(r.status===401){location.href='/';return;}
+  const j=await r.json();ALIASES=j.aliases||[];ACLS=j.acls||[];
+  const t=document.getElementById('aliases-tbl');
+  t.innerHTML=ALIASES.length?ALIASES.map((a,idx)=>`<tr>
+    <td class="mono"><b>${esc(a.name)}</b>${a.description?'<br><span style="color:var(--mut);font-size:12px">'+esc(a.description)+'</span>':''}</td>
+    <td>${a.kind==='urltable'?'🌐 URL-table':'✏️ manual'}</td>
+    <td class="mono">${fmtNum(a.resolved_count)} entri</td>
+    <td style="font-size:12px">${a.kind==='urltable'?esc(a.preset||a.url||'')+'<br>'+fmtNum(a.feed_count)+' entri · '+(a.feed_updated?esc(fmtWIB(a.feed_updated)):'belum fetch')+(a.feed_status==='error'?'<br><span style="color:var(--red)">'+esc(a.feed_error||'error')+'</span>':''):'–'}</td>
+    <td style="font-size:12px">${(a.references||[]).length?esc(a.references.join('; ')):'<span style="color:var(--mut)">belum dipakai</span>'}</td>
+    <td>${a.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
+    <td><button class="save" style="padding:4px 10px;margin:0" onclick="editAlias(${idx})">✏️</button>
+    ${a.kind==='urltable'?`<button class="save secondary" style="padding:4px 10px;margin:0" onclick="refreshAlias(${idx})" title="Fetch feed sekarang">♻️</button>`:''}
+    <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delAlias(${idx})">🗑️</button></td></tr>`).join('')
+    :'<tr><td colspan="7" style="color:var(--mut)">Belum ada alias. Klik "Tambah Alias" — atau blokir IP dari Threat Log untuk membuat alias blocklist.</td></tr>';
+  const at=document.getElementById('acls-tbl');
+  at.innerHTML=ACLS.length?ACLS.map((a,idx)=>`<tr>
+    <td class="mono">${esc(a.host)}</td><td class="mono">${esc(a.path)}</td>
+    <td>${a.mode==='allow'?'<span class="pill det">allow-only</span>':'<span class="pill off">blocklist</span>'}</td>
+    <td class="mono">@${esc(a.alias)}</td>
+    <td>${a.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
+    <td><button class="save" style="padding:4px 10px;margin:0" onclick="editAcl(${idx})">✏️</button>
+    <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delAcl(${idx})">🗑️</button></td></tr>`).join('')
+    :'<tr><td colspan="6" style="color:var(--mut)">Belum ada ACL.</td></tr>';
+  fillHostSelect('acl-host',j.hosts||[],false);
+  const sel=document.getElementById('acl-alias');
+  sel.innerHTML=ALIASES.length?ALIASES.map(a=>`<option value="${esc(a.name)}">@${esc(a.name)} (${fmtNum(a.resolved_count)} entri)</option>`).join(''):'<option value="">(buat alias dulu)</option>';
+}
+function aliasKindChanged(){
+  document.getElementById('al-feed-wrap').style.display=
+    document.getElementById('al-kind').value==='urltable'?'block':'none';
+}
+function openAliasForm(){
+  ['al-name','al-desc','al-url','al-entries'].forEach(i=>document.getElementById(i).value='');
+  document.getElementById('al-name').disabled=false;
+  document.getElementById('al-kind').value='manual';document.getElementById('al-preset').value='';
+  document.getElementById('al-refresh').value=12;document.getElementById('al-enabled').checked=true;
+  document.getElementById('alias-form-title').textContent='➕ Tambah Alias';
+  aliasKindChanged();document.getElementById('alias-form').style.display='block';
+}
+function editAlias(idx){const a=ALIASES[idx];if(!a)return;
+  document.getElementById('alias-form-title').textContent='✏️ Edit Alias: '+a.name;
+  document.getElementById('al-name').value=a.name;document.getElementById('al-name').disabled=true;
+  document.getElementById('al-desc').value=a.description||'';
+  document.getElementById('al-kind').value=a.kind||'manual';
+  document.getElementById('al-preset').value=a.preset||'';
+  document.getElementById('al-url').value=a.preset?'':(a.url||'');
+  document.getElementById('al-refresh').value=a.refresh_hours||12;
+  document.getElementById('al-entries').value=(a.entries||[]).join('\n');
+  document.getElementById('al-enabled').checked=!!a.enabled;
+  aliasKindChanged();document.getElementById('alias-form').style.display='block';
+  document.getElementById('alias-form').scrollIntoView({behavior:'smooth'});
+}
+async function saveAlias(){
+  const m=document.getElementById('alias-msg');
+  const b=new URLSearchParams({name:document.getElementById('al-name').value,
+    description:document.getElementById('al-desc').value,kind:document.getElementById('al-kind').value,
+    preset:document.getElementById('al-preset').value,url:document.getElementById('al-url').value,
+    refresh_hours:document.getElementById('al-refresh').value||12,
+    entries:document.getElementById('al-entries').value,
+    enabled:document.getElementById('al-enabled').checked});
+  try{
+    const r=await post('/api/aliases',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';
+    m.textContent='✅ Alias tersimpan. '+(j.message||'')+(document.getElementById('al-kind').value==='urltable'?' Klik ♻️ untuk fetch feed pertama.':'');
+    loadAliases();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function lookupAlias(){
+  const ip=document.getElementById('al-lookup-ip').value.trim();
+  const m=document.getElementById('al-lookup-msg');
+  try{
+    const r=await fetch('/api/aliases/lookup?ip='+encodeURIComponent(ip));
+    const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    const parts=(j.aliases||[]).map(a=>'@'+a.alias+(a.effective?' (efektif masuk)':a.excluded?' (di-exclude)':''));
+    const acls=(j.acls||[]).map(a=>a.host+a.path+' mode '+a.mode);
+    m.className='msg ok';m.style.display='block';
+    m.textContent='IP '+j.ip+': '+(parts.length?('masuk '+parts.join(', ')):'tidak masuk alias mana pun')+(acls.length?(' · kena ACL: '+acls.join('; ')):' · tidak kena ACL');
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function refreshAlias(idx){const a=ALIASES[idx];if(!a)return;
+  const m=document.getElementById('aliases-msg');m.className='msg';m.style.display='block';
+  m.textContent='⏳ Fetch feed @'+a.name+'…';
+  try{
+    const r=await post('/api/aliases/refresh',new URLSearchParams({name:a.name}));
+    const j=await r.json();
+    m.className='msg '+(r.ok?'ok':'err');
+    m.textContent=r.ok?('✅ Feed @'+a.name+': '+fmtNum(j.feed_count)+' entri. '+(j.message||'')):('⚠️ '+(j.detail||'Fetch gagal'));
+  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
+  loadAliases();
+}
+async function delAlias(idx){const a=ALIASES[idx];if(!a)return;
+  if(!confirm('Hapus alias '+a.name+'?'))return;
+  const r=await post('/api/aliases/delete',new URLSearchParams({name:a.name}));
+  if(!r.ok){const j=await r.json();alert('⚠️ '+(j.detail||'Gagal'));}
+  loadAliases();
+}
+function openAclForm(){
+  document.getElementById('acl-path').value='/';document.getElementById('acl-mode').value='block';
+  document.getElementById('acl-enabled').checked=true;
+  document.getElementById('acl-form').style.display='block';
+}
+function editAcl(idx){const a=ACLS[idx];if(!a)return;
+  document.getElementById('acl-host').value=a.host;document.getElementById('acl-path').value=a.path;
+  document.getElementById('acl-mode').value=a.mode;document.getElementById('acl-alias').value=a.alias;
+  document.getElementById('acl-enabled').checked=!!a.enabled;
+  document.getElementById('acl-form').style.display='block';
+}
+async function saveAcl(){
+  const m=document.getElementById('acl-msg');
+  const b=new URLSearchParams({host:document.getElementById('acl-host').value,
+    path:document.getElementById('acl-path').value,mode:document.getElementById('acl-mode').value,
+    alias:document.getElementById('acl-alias').value,
+    enabled:document.getElementById('acl-enabled').checked});
+  try{
+    const r=await post('/api/acl',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ ACL tersimpan. '+(j.message||'');
+    loadAliases();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function delAcl(idx){const a=ACLS[idx];if(!a)return;
+  if(!confirm('Hapus ACL '+a.host+a.path+'?'))return;
+  await post('/api/acl/delete',new URLSearchParams({id:a.id}));
+  loadAliases();
+}
+// ---- Analitik ----
+async function loadAnalytics(){
+  const hours=document.getElementById('an-hours').value;
+  const host=document.getElementById('an-host').value;
+  const r=await fetch('/api/analytics?hours='+encodeURIComponent(hours)+(host?'&host='+encodeURIComponent(host):''));
+  if(r.status===401){location.href='/';return;}
+  const j=await r.json();
+  fillHostSelect('an-host',j.hosts||[],false);
+  document.getElementById('an-host').insertAdjacentHTML('afterbegin','<option value="">Semua host</option>');
+  document.getElementById('an-host').value=host;
+  document.getElementById('an-req').textContent=fmtNum(j.total_requests);
+  document.getElementById('an-rps').textContent='rata-rata '+j.avg_rps+' RPS · granularitas '+j.granularity;
+  document.getElementById('an-bytes').textContent=fmtBytes(j.total_bytes);
+  const e5=(j.per_host||[]).reduce((a,h)=>a+(h.errors_5xx||0),0);
+  const e4=(j.per_host||[]).reduce((a,h)=>a+(h.errors_4xx||0),0);
+  document.getElementById('an-5xx').textContent=fmtNum(e5);
+  document.getElementById('an-4xx').textContent=fmtNum(e4);
+  const ls=j.log_status||{};
+  document.getElementById('an-logstat').innerHTML=
+    '<span>📄 Access log: <b>'+esc(ls.log_path||'')+'</b> '+(ls.log_exists?fmtBytes(ls.log_bytes):'<b style="color:var(--red)">belum ada</b>')+' (rotasi &gt; '+esc(ls.log_max_mb)+' MB, simpan '+esc(ls.archive_keep)+' arsip)</span>'+
+    '<span>♻️ Ingest terakhir: <b>'+esc(ls.last_ingest?fmtWIB(ls.last_ingest):'belum pernah')+'</b></span>'+
+    '<span>🗄️ analytics.db: <b>'+fmtBytes(ls.db_bytes)+'</b></span>';
+  const t=document.getElementById('an-hosts-tbl');
+  t.innerHTML=(j.per_host||[]).length?j.per_host.map(h=>`<tr><td class="mono">${esc(h.host||'(tanpa host)')}</td><td class="mono">${fmtNum(h.requests)}</td><td class="mono">${h.avg_rps}</td><td class="mono">${fmtBytes(h.bytes)}</td><td class="mono">${fmtNum(h.errors_4xx)}</td><td class="mono">${fmtNum(h.errors_5xx)}</td></tr>`).join('')
+    :'<tr><td colspan="6" style="color:var(--mut)">Belum ada data. Pastikan proxy host sudah di-render ulang (access_log ts_access) dan ada trafik masuk.</td></tr>';
+  const topList=(id,rows)=>{
+    const el=document.getElementById(id);
+    if(!rows||!rows.length){el.innerHTML='<p style="color:var(--mut);font-size:13px;margin:0">Belum ada data.</p>';return;}
+    const max=Math.max(...rows.map(x=>x.bytes),1);
+    el.innerHTML=rows.map(x=>`<div class="row"><span class="lbl mono" title="${esc(x.value)}">${esc(x.value)}</span><span class="bar"><i style="width:${Math.round(x.bytes/max*100)}%"></i></span><span class="val">${fmtBytes(x.bytes)} · ${fmtNum(x.requests)}×</span></div>`).join('');
+  };
+  topList('an-top-ips',j.top_ips);topList('an-top-uris',j.top_uris);
+  const series=j.series||[];
+  const empty=document.getElementById('chart-analytics-empty');
+  if(empty)empty.style.display=series.length?'none':'flex';
+  if(chartAnalytics){try{chartAnalytics.destroy();}catch(_e){}chartAnalytics=null;}
+  if(typeof Chart!=='undefined'&&series.length){
+    chartAnalytics=new Chart(document.getElementById('chart-analytics'),{type:'bar',
+      data:{labels:series.map(p=>p.time_wib),datasets:[
+        {label:'2xx',data:series.map(p=>p.s2xx),backgroundColor:'#3d9970',stack:'s'},
+        {label:'3xx',data:series.map(p=>p.s3xx),backgroundColor:'#8a93b2',stack:'s'},
+        {label:'4xx',data:series.map(p=>p.s4xx),backgroundColor:'#c77f2e',stack:'s'},
+        {label:'5xx',data:series.map(p=>p.s5xx),backgroundColor:'#c0392b',stack:'s'}]},
+      options:{responsive:true,plugins:{legend:{position:'bottom'}},
+        scales:{x:{stacked:true,ticks:{maxTicksLimit:8}},y:{stacked:true,ticks:{precision:0},beginAtZero:true}}}});
+  }
+}
+async function ingestAnalytics(){
+  const m=document.getElementById('an-msg');
+  try{
+    const r=await post('/api/analytics/ingest');const j=await r.json();
+    m.className='msg ok';m.style.display='block';
+    m.textContent='✅ Ingest: '+fmtNum(j.ingest.ingested||0)+' baris baru, '+fmtNum(j.ingest.skipped||0)+' dilewati'+(j.rotation.rotated?', log dirotasi.':'.');
+    loadAnalytics();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+// ---- CRS exclusion ----
+async function loadExclusions(){
+  const r=await fetch('/api/crs-exclusions');if(!r.ok)return;
+  const j=await r.json();EXCLUSIONS=j.exclusions||[];
+  const hosts=(j.hosts||[]).map(h=>h.domain);
+  fillHostSelect('ex-host',hosts,false);fillHostSelect('ex-host-mode-host',hosts,false);
+  const cur=(j.hosts||[]).find(h=>h.domain===document.getElementById('ex-host-mode-host').value);
+  if(cur)document.getElementById('ex-host-mode').value=cur.waf_mode||'On';
+  const t=document.getElementById('exclusions-tbl');
+  t.innerHTML=EXCLUSIONS.length?EXCLUSIONS.map((x,idx)=>`<tr>
+    <td class="mono">${esc(x.host)}</td><td class="mono">${esc(x.path)}</td>
+    <td class="mono">${esc((x.rule_ids||[]).join(', '))}</td>
+    <td style="font-size:12px">${esc(x.note||'')}</td>
+    <td>${x.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
+    <td><button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delExclusion(${idx})">🗑️</button></td></tr>`).join('')
+    :'<tr><td colspan="6" style="color:var(--mut)">Belum ada exclusion aktif.</td></tr>';
+}
+async function saveExclusion(){
+  const m=document.getElementById('ex-msg');
+  const b=new URLSearchParams({host:document.getElementById('ex-host').value,
+    path:document.getElementById('ex-path').value,rule_ids:document.getElementById('ex-rules').value,
+    note:document.getElementById('ex-note').value,enabled:true});
+  try{
+    const r=await post('/api/crs-exclusions',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ Exclusion tersimpan. '+(j.message||'');
+    loadExclusions();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function delExclusion(idx){const x=EXCLUSIONS[idx];if(!x)return;
+  if(!confirm('Hapus exclusion rule '+(x.rule_ids||[]).join(',')+' untuk '+x.host+x.path+'?'))return;
+  await post('/api/crs-exclusions/delete',new URLSearchParams({id:x.id}));
+  loadExclusions();
+}
+async function saveHostMode(){
+  const m=document.getElementById('ex-mode-msg');
+  const b=new URLSearchParams({host:document.getElementById('ex-host-mode-host').value,
+    waf_mode:document.getElementById('ex-host-mode').value});
+  try{
+    const r=await post('/api/crs-exclusions/host-mode',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ Mode host diterapkan. '+(j.message||'');
+    loadExclusions();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+// ---- Live view SSE ----
+let liveSource=null;
+function toggleLive(){liveSource?stopLive():startLive();}
+function startLive(){
+  const params=new URLSearchParams();
+  const cat=document.getElementById('live-cat').value;
+  const ip=document.getElementById('live-ip').value.trim();
+  const host=document.getElementById('live-host').value.trim();
+  if(cat)params.set('category',cat);if(ip)params.set('ip',ip);if(host)params.set('host',host);
+  const t=document.getElementById('live-tbl');t.innerHTML='';
+  liveSource=new EventSource('/api/threats/live?'+params.toString());
+  document.getElementById('live-btn').textContent='⏸️ Pause';
+  const pill=document.getElementById('live-pill');pill.textContent='live';pill.className='pill';
+  liveSource.addEventListener('threat',e=>{
+    let x;try{x=JSON.parse(e.data);}catch(_e){return;}
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td class="mono">${esc(fmtWIB(x.time))}</td><td class="mono">${esc(x.ip)}</td>
+      <td class="mono" title="${esc((x.host?x.host+' ':'')+(x.uri||''))}">${esc(x.host?x.host+' ':'')}${esc((x.uri||'').slice(0,60))}</td>
+      <td>${(x.categories||[]).map(badge).join(' ')}</td>
+      <td>${(x.rule_ids||[]).map(rid=>`<button class="save secondary" style="padding:1px 7px;margin:1px;font-size:11px" data-rule-id="${esc(rid)}" data-rule-host="${esc(x.host||'')}" data-rule-uri="${esc(x.uri||'')}">rule ${esc(rid)}</button>`).join(' ')||'–'}</td>
+      <td><button class="save" style="padding:3px 9px;margin:0;background:#fde8e8;color:#c0392b" data-block-ip="${esc(x.ip)}">🚫 Blokir IP</button></td>`;
+    bindThreatButtons(tr);
+    t.prepend(tr);
+    while(t.rows.length>100)t.deleteRow(-1);
+  });
+  liveSource.onerror=()=>{
+    const pill=document.getElementById('live-pill');
+    if(liveSource){pill.textContent='menyambung ulang…';pill.className='pill det';}
+  };
+}
+function stopLive(){
+  if(liveSource)liveSource.close();liveSource=null;
+  document.getElementById('live-btn').textContent='▶️ Mulai Live';
+  const pill=document.getElementById('live-pill');pill.textContent='berhenti';pill.className='pill off';
+}
+// ---- Paket proxy host: basic auth, mTLS, schedules, health ----
+async function loadProxyExtras(){
+  try{
+    const r=await fetch('/api/proxy-extras');if(!r.ok)return;
+    const j=await r.json();SCHEDULES=j.schedules||[];BASICAUTH=j.basic_auth||[];
+    const hosts=j.hosts||[];
+    fillHostSelect('ba-host',hosts,false);fillHostSelect('mtls-host',hosts,false);
+    fillHostSelect('sch-host',hosts,true);
+    const bt=document.getElementById('basicauth-tbl');
+    bt.innerHTML=BASICAUTH.length?BASICAUTH.map((b,idx)=>`<tr>
+      <td class="mono">${esc(b.host)}</td><td class="mono">${esc(b.path)}</td>
+      <td class="mono">${esc((b.users||[]).join(', '))}</td>
+      <td>${b.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
+      <td><button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delBasicAuth(${idx})">🗑️ Hapus semua user</button></td></tr>`).join('')
+      :'<tr><td colspan="5" style="color:var(--mut)">Belum ada basic auth.</td></tr>';
+    const dayName=['','Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+    const st=document.getElementById('schedules-tbl');
+    st.innerHTML=SCHEDULES.length?SCHEDULES.map((x,idx)=>`<tr>
+      <td>${esc(x.name||x.id)}</td><td class="mono">${esc(x.host)}</td><td>${esc(x.kind)}</td>
+      <td class="mono">${esc(x.value)}</td>
+      <td>${esc((x.days||[]).map(d=>dayName[d]||d).join(','))}</td>
+      <td class="mono">${esc(x.start)}–${esc(x.end)}</td>
+      <td>${x.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
+      <td><button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delSchedule(${idx})">🗑️</button></td></tr>`).join('')
+      :'<tr><td colspan="8" style="color:var(--mut)">Belum ada jadwal.</td></tr>';
+    scheduleKindChanged();
+    loadHealthHistory();
+  }catch(e){}
+}
+async function saveBasicAuth(){
+  const m=document.getElementById('ba-msg');
+  const b=new URLSearchParams({host:document.getElementById('ba-host').value,
+    path:document.getElementById('ba-path').value,username:document.getElementById('ba-user').value,
+    password:document.getElementById('ba-pass').value,enabled:true});
+  try{
+    const r=await post('/api/basic-auth',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ Basic auth tersimpan (hash saja). '+(j.message||'');
+    document.getElementById('ba-pass').value='';
+    loadProxyExtras();loadHosts();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function delBasicAuth(idx){const b=BASICAUTH[idx];if(!b)return;
+  if(!confirm('Hapus semua user basic auth '+b.host+b.path+'?'))return;
+  await post('/api/basic-auth/delete',new URLSearchParams({host:b.host,path:b.path,username:''}));
+  loadProxyExtras();loadHosts();
+}
+async function saveMtls(){
+  const m=document.getElementById('mtls-msg');
+  const b=new URLSearchParams({host:document.getElementById('mtls-host').value,
+    mode:document.getElementById('mtls-mode').value,ca_pem:document.getElementById('mtls-ca').value});
+  try{
+    const r=await post('/api/mtls',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ mTLS tersimpan. '+(j.message||'');
+    loadHosts();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+function scheduleKindChanged(){
+  const kind=document.getElementById('sch-kind').value;
+  const sel=document.getElementById('sch-value');
+  const opts=kind==='waf_mode'?[['On','🟢 On — Blocking'],['DetectionOnly','🟡 DetectionOnly'],['Off','🔴 Off']]
+    :kind==='acl'?[['on','ACL aktif'],['off','ACL nonaktif']]
+    :[['public','TV public'],['token','TV token'],['off','TV off']];
+  sel.innerHTML=opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');
+}
+async function saveSchedule(){
+  const m=document.getElementById('sch-msg');
+  const b=new URLSearchParams({name:document.getElementById('sch-name').value,
+    host:document.getElementById('sch-host').value,kind:document.getElementById('sch-kind').value,
+    value:document.getElementById('sch-value').value,days:document.getElementById('sch-days').value,
+    start:document.getElementById('sch-start').value,end:document.getElementById('sch-end').value,
+    enabled:true});
+  try{
+    const r=await post('/api/schedules',b);const j=await r.json();
+    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
+    m.className='msg ok';m.style.display='block';m.textContent='✅ Jadwal tersimpan (WIB). '+(j.message||'');
+    loadProxyExtras();
+  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
+}
+async function delSchedule(idx){const x=SCHEDULES[idx];if(!x)return;
+  if(!confirm('Hapus jadwal '+(x.name||x.id)+'?'))return;
+  await post('/api/schedules/delete',new URLSearchParams({id:x.id}));
+  loadProxyExtras();
+}
+async function loadHealthHistory(){
+  const r=await fetch('/api/health-history?hours=24');if(!r.ok)return;
+  const j=await r.json();
+  const t=document.getElementById('health-tbl2');if(!t)return;
+  t.innerHTML=(j.upstreams||[]).length?j.upstreams.map(u=>`<tr>
+    <td class="mono">${esc(u.host)}</td><td class="mono">${esc(u.upstream)}</td>
+    <td>${u.last_ok?'<span class="pill">🟢 up</span>':'<span class="pill off">🔴 down</span>'}</td>
+    <td class="mono">${fmtNum(u.samples)}</td><td class="mono">${u.loss_percent}%</td>
+    <td class="mono">${u.avg_latency_ms===null||u.avg_latency_ms===undefined?'–':u.avg_latency_ms+' ms'}</td>
+    <td class="mono">${u.max_latency_ms===null||u.max_latency_ms===undefined?'–':u.max_latency_ms+' ms'}</td>
+    <td class="mono">${esc(u.last_time_wib||'')}</td></tr>`).join('')
+    :'<tr><td colspan="8" style="color:var(--mut)">Belum ada sampel. Klik "Probe Sekarang" atau tunggu worker (5 menit).</td></tr>';
+}
+async function probeHealth(){
+  const m=document.getElementById('health-msg');m.className='msg';m.style.display='block';
+  m.textContent='⏳ Probe upstream…';
+  try{
+    const r=await post('/api/health-history/probe');const j=await r.json();
+    m.className='msg ok';m.textContent='✅ Probe selesai: '+fmtNum(j.probe.probed||0)+' upstream.';
+    loadHealthHistory();
+  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
+}
+
 // ============ SIDEBAR (collapse desktop / drawer mobile) ============
 function toggleSidebar(){
   if(window.innerWidth<=1000){document.body.classList.toggle('sidebar-open');}
@@ -1139,8 +1748,8 @@ function toggleTheme(){const dark=document.body.classList.toggle('dark');
 
 // ============ i18n (dictionary phrase-based, full coverage) ============
 const NAV={
-  id:{dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'},
-  en:{dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrations & Monitoring'}
+  id:{dash:'Dashboard',analytics:'Analitik Trafik',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',aliases:'Aliases & ACL',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'},
+  en:{dash:'Dashboard',analytics:'Traffic Analytics',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',aliases:'Aliases & ACL',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrations & Monitoring'}
 };
 // Peta terjemahan frasa ID -> EN untuk seluruh teks statis
 const T={
