@@ -124,9 +124,21 @@ services:
       - ./crowdsec/acquis.d:/etc/crowdsec/acquis.d:ro
       - ./waf/logs:/var/log/turboshield:ro
 
-  # -------- Dashboard administrasi (FastAPI) port 8181 --------
+
+  # -------- Dashboard administrasi (Rust) port 8181 --------
+  # Cutover vsaas 18 Des 2026 sesudah validasi 39/39 di stack WAF asli.
+  # Format data sama dengan backend Python lama (admin.json PBKDF2,
+  # sessions ter-hash, threats.db, JSON config) — rollback cukup
+  # kembalikan service dashboard Python lama + recreate dashboard.
+  # Di vsaas produksi binary tervalidasi di-bind-mount
+  # (./dashboard-rs/bin + ./dashboard-rs/static, image python:3.12-slim
+  # sebagai runtime shell); compose repo ini build image dari
+  # dashboard-rs/Dockerfile untuk instalasi baru.
   dashboard:
-    image: python:3.12-slim
+    build:
+      context: .
+      dockerfile: dashboard-rs/Dockerfile
+    image: turboshield-dashboard-rs:latest
     container_name: ts-dashboard
     restart: unless-stopped
     logging:
@@ -136,30 +148,28 @@ services:
         max-file: "3"
     networks: [tsnet]
     ports:
-      - "${TS_BIND_IP:-127.0.0.1}:8181:8181"  # P0.3: jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
+      - "${TS_BIND_IP:-127.0.0.1}:8181:8181"  # jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
     working_dir: /app
     environment:
+      TS_BIND: "0.0.0.0:8181"
       TS_WAF_CONTAINER: "ts-waf"
       TS_STREAM_CONTAINER: "ts-stream"
       TZ: "Asia/Jakarta"
+      TS_DATA_DIR: "/app/data"
+      TS_STATIC_DIR: "/app/static"
+      TS_WAF_DIR: "/waf"
       TS_AUDIT_LOG: "/waf/logs/modsec_audit.log"
+      TS_ACCESS_LOG: "/waf/logs/access.log"
       TS_MANAGED_RULE: "/waf/rules/aaa-turboshield-managed.conf"
       TS_CUSTOM_RULE: "/waf/rules/turboshield-custom.conf"
-      TS_DATA_DIR: "/app/data"
       TS_LE_LIVE: "/waf/letsencrypt/live"
-      TS_BACKGROUND_WORKER: "1"        # sync+alert+rotasi+retensi latar (P0.6)
+      TS_AUTH_BACKEND: "http://ts-dashboard:8181"
+      TS_BACKGROUND_WORKER: "1"        # sync+alert+rotasi+retensi latar
       TS_AUDIT_LOG_MAX_MB: "50"        # rotasi audit log bila melewati ukuran ini
       TS_AUDIT_LOG_KEEP: "14"          # arsip .gz yang disimpan
       TS_THREAT_RETENTION_DAYS: "90"   # retensi threats.db
-      TS_TV_MODE: "public"             # off|public|token — sakelar TV portal (P0.5)
+      TS_TV_MODE: "public"             # off|public|token — sakelar TV portal
     volumes:
-      - ./dashboard:/app
+      - ./dashboard/data:/app/data
       - ./waf:/waf                              # baca audit log + tulis managed rules + proxy hosts + certs
       - /var/run/docker.sock:/var/run/docker.sock   # reload WAF via docker
-    command: ["sh", "/app/start.sh"]
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8181/api/health', timeout=5)"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 90s
