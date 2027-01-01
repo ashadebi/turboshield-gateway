@@ -10,6 +10,11 @@ services:
     image: python:3.12-alpine
     container_name: ts-testapp
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     working_dir: /app
     environment:
       TZ: "Asia/Jakarta"
@@ -22,9 +27,24 @@ services:
 
   # -------- WAF: nginx + ModSecurity v3 + OWASP CRS --------
   waf:
-    image: owasp/modsecurity-crs:nginx-alpine
+    # Pin digest build CRS 4.32.0-nginx-alpine-202612290212
+    # (nginx 1.30.9, ModSecurity 3.0.19, connector 1.0.5, OpenSSL 3.5.10).
+    # Upgrade audit WAF 2 Jan 2027 dari CRS 4.31.0 (9 advisory).
+    # JANGAN kembali ke tag floating tanpa verifikasi versi.
+    image: owasp/modsecurity-crs@sha256:9b03c9dc266f944e2383c8ed7d941ad02493cdc931b254122925d54e0861c76d
     container_name: ts-waf
     restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on: [testapp]
     networks: [tsnet]
     ports:
@@ -48,13 +68,24 @@ services:
       ANOMALY_OUTBOUND: "4"
       BLOCKING_PARANOIA: "1"
       MODSEC_STATUS_ENGINE: "Off"
+      # Audit WAF 2027-01-02: CORS dipersempit (sebelumnya Allow-Headers: *)
+      CORS_HEADER_ACCESS_CONTROL_ALLOW_HEADERS: "Authorization, Content-Type, X-Requested-With"
+      CORS_HEADER_403_ALLOW_ORIGIN: "https://testing.teelee.my.id"
     volumes:
       - ./waf/rules/aaa-turboshield-managed.conf:/opt/owasp-crs/rules/REQUEST-902-turboshield-managed.conf:ro
       - ./waf/rules/turboshield-custom.conf:/opt/owasp-crs/rules/zzz-turboshield.conf:ro
       - ./waf/rules/turboshield-bad-agents.data:/etc/modsecurity.d/turboshield-bad-agents.data:ro
       - ./waf/rules/bot-protection.conf:/opt/owasp-crs/rules/zzz1-bot-protection.conf:ro
       - ./waf/realip.conf:/etc/nginx/conf.d/00-realip.conf:ro
-      - ./waf/ratelimit-zones.conf:/etc/nginx/conf.d/00-ratelimit-zones.conf
+      # 00-00-*: wajib ter-include SEBELUM 00-proxy-include.conf (urutan
+      # alfabet conf.d) karena zones mendefinisikan log_format ts_access +
+      # limit_req_zone yang dipakai proxy-hosts; kalau sesudahnya nginx
+      # emerg "unknown log format ts_access" (terbukti validasi vsaas
+      # 18 Des 2026).
+      - ./waf/ratelimit-zones.conf:/etc/nginx/conf.d/00-00-ratelimit-zones.conf
+      - ./waf/http-hardening.conf:/etc/nginx/conf.d/00-01-http-hardening.conf:ro
+      - ./waf/templates/proxy_backend.conf.template:/etc/nginx/templates/includes/proxy_backend.conf.template:ro
+      - ./waf/templates/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
       - ./waf/certs/server.crt:/etc/nginx/conf/server.crt:ro
       - ./waf/certs/server.key:/etc/nginx/conf/server.key:ro
       - ./waf/proxy-hosts:/etc/nginx/conf.d/proxy-hosts:ro
@@ -65,9 +96,15 @@ services:
 
   # -------- TCP/UDP Streams (NPM-like stream proxy, no WAF layer) --------
   stream:
-    image: owasp/modsecurity-crs:nginx-alpine
+    image: owasp/modsecurity-crs@sha256:9b03c9dc266f944e2383c8ed7d941ad02493cdc931b254122925d54e0861c76d
     container_name: ts-stream
     restart: unless-stopped
+    profiles: ["stream"] # opt-in: aktifkan hanya bila ada stream terkonfigurasi
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     network_mode: host
     healthcheck:
       disable: true
@@ -80,9 +117,14 @@ services:
 
   # -------- CrowdSec (optional IPS/reputation engine; detect mode first) --------
   crowdsec:
-    image: crowdsecurity/crowdsec:latest
+    image: crowdsecurity/crowdsec@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
     container_name: ts-crowdsec
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     profiles: ["crowdsec"]
     networks: [tsnet]
     ports:
@@ -96,26 +138,84 @@ services:
       - ./crowdsec/acquis.d:/etc/crowdsec/acquis.d:ro
       - ./waf/logs:/var/log/turboshield:ro
 
-  # -------- Dashboard administrasi (FastAPI) port 8181 --------
+
+  # -------- Backend dashboard administrasi (Rust, API saja) --------
+  # Cutover vsaas 18 Des 2026 sesudah validasi 39/39 di stack WAF asli.
+  # Format data sama dengan backend Python lama (admin.json PBKDF2,
+  # sessions ter-hash, threats.db, JSON config) — rollback cukup
+  # kembalikan service dashboard Python lama + recreate dashboard.
+  # Di vsaas produksi binary tervalidasi di-bind-mount
+  # (./dashboard-rs/bin + ./dashboard-rs/static, image python:3.12-slim
+  # sebagai runtime shell); compose repo ini build image dari
+  # dashboard-rs/Dockerfile untuk instalasi baru.
   dashboard:
-    image: python:3.12-slim
+    build:
+      context: .
+      dockerfile: dashboard-rs/Dockerfile
+    image: turboshield-dashboard-rs:latest
     container_name: ts-dashboard
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks: [tsnet]
-    ports:
-      - "8181:8181"
+    # Backend TIDAK dipublish ke LAN — hanya jaringan internal compose.
+    # Pintu masuk user adalah service frontend (8181) yang mem-proxy /api/*.
+    expose:
+      - "8181"
     working_dir: /app
     environment:
+      TS_BIND: "0.0.0.0:8181"
       TS_WAF_CONTAINER: "ts-waf"
       TS_STREAM_CONTAINER: "ts-stream"
       TZ: "Asia/Jakarta"
+      TS_DATA_DIR: "/app/data"
+      TS_STATIC_DIR: "/app/static"
+      TS_WAF_DIR: "/waf"
       TS_AUDIT_LOG: "/waf/logs/modsec_audit.log"
+      TS_ACCESS_LOG: "/waf/logs/access.log"
       TS_MANAGED_RULE: "/waf/rules/aaa-turboshield-managed.conf"
       TS_CUSTOM_RULE: "/waf/rules/turboshield-custom.conf"
-      TS_DATA_DIR: "/app/data"
       TS_LE_LIVE: "/waf/letsencrypt/live"
+      TS_AUTH_BACKEND: "http://ts-dashboard:8181"
+      TS_BACKGROUND_WORKER: "1"        # sync+alert+rotasi+retensi latar
+      TS_AUDIT_LOG_MAX_MB: "50"        # rotasi audit log bila melewati ukuran ini
+      TS_AUDIT_LOG_KEEP: "14"          # arsip .gz yang disimpan
+      TS_THREAT_RETENTION_DAYS: "90"   # retensi threats.db
+      TS_TV_MODE: "public"             # off|public|token — sakelar TV portal
     volumes:
-      - ./dashboard:/app
+      - ./dashboard/data:/app/data
       - ./waf:/waf                              # baca audit log + tulis managed rules + proxy hosts + certs
       - /var/run/docker.sock:/var/run/docker.sock   # reload WAF via docker
-    command: ["sh", "/app/start.sh"]
+
+  # -------- Frontend dashboard (nginx static, service terpisah) --------
+  # Menyajikan HTML/CSS/JS statis (vanilla JS, bukan React; Chart.js +
+  # font Inter self-host di dashboard/static/assets) dan mem-proxy
+  # /api/* ke backend Rust. Frontend mati -> API/WAF tetap jalan;
+  # backend mati -> shell statis tampil dengan error yang jelas.
+  frontend:
+    image: nginx:1.30.7-alpine
+    container_name: ts-frontend
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [tsnet]
+    ports:
+      - "${TS_BIND_IP:-127.0.0.1}:8181:8080"  # jangan 0.0.0.0 — isi TS_BIND_IP dengan IP Tailscale/LAN host (vsaas: 10.1.1.62, host 84: 10.1.1.230); default 127.0.0.1
+    environment:
+      TZ: "Asia/Jakarta"
+    volumes:
+      - ./dashboard/static:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

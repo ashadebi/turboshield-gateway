@@ -3,154 +3,242 @@
 <title>TurboShield Gateway — Dashboard</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="/assets/logo-64.png">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<style>
-:root{
-  --navy:#1A2138; --blue:#4058B0; --lav:#EDF0F8; --page:#F5F6FA;
-  --bg:#F5F6FA; --card:#ffffff; --line:#e1e5f0; --txt:#1A2138; --mut:#6b7394;
-  --acc:#4058B0; --red:#d64550; --blu:#4058B0; --amb:#c77f2e; --sidebar:#1A2138;
-}
-body.dark{
-  --bg:#1A2138; --card:#232c47; --line:#33406a; --txt:#EDF0F8; --mut:#9aa3c7;
-  --lav:#2c3658; --page:#1A2138; --sidebar:#141a2e;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--txt);display:flex;min-height:100vh}
-h1,h2,h3,.brand h1{font-family:'Poppins','Inter',sans-serif}
-/* Sidebar */
-.sidebar{width:250px;background:var(--sidebar);border-right:1px solid var(--line);padding:20px 0;position:fixed;height:100vh;overflow-y:auto}
-.brand{padding:0 20px 20px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:12px}
-.brand h1{font-size:18px;display:flex;align-items:center;gap:8px;color:#fff}
-.brand .v{font-size:11px;color:#9aa3c7;margin-top:4px}
-.nav a{display:flex;align-items:center;gap:10px;padding:12px 20px;color:#c3c9e0;text-decoration:none;font-size:14px;cursor:pointer;border-left:3px solid transparent;font-weight:500}
-.nav a:hover{background:rgba(64,88,176,.25);color:#fff}
-.nav a.active{background:var(--blue);color:#fff;border-left-color:#8ea1e8}
-.nav .sec{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#7079a3;padding:14px 20px 6px}
-/* Main */
-.main{margin-left:250px;flex:1;padding:24px 28px}
-.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}
-.topbar h2{font-size:20px;color:var(--navy)}
-.topbar .user{font-size:13px;color:var(--mut)}
-.topbar .user b{color:var(--txt)}
-.btn-out{background:#fff;color:var(--red);border:1px solid var(--red);border-radius:7px;padding:7px 14px;font-size:13px;cursor:pointer;margin-left:12px;font-weight:600}
-.btn-out:hover{background:var(--red);color:#fff}
-.page{display:none}.page.active{display:block}
-/* Cards */
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
-@media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 2px 8px rgba(26,33,56,.05)}
-.stat .lbl{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px;font-weight:500}
-.stat .num{font-size:28px;font-weight:700;margin-top:8px;color:var(--navy);font-family:'Poppins',sans-serif}
-.stat .sub{font-size:11px;color:var(--mut);margin-top:4px}
-.stat.g .num{color:var(--blue)}.stat.r .num{color:var(--red)}.stat.b .num{color:var(--blue)}.stat.a .num{color:var(--amb)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
-@media(max-width:1000px){.grid2{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(26,33,56,.05)}
-.panel h3{font-size:15px;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--navy)}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th{text-align:left;color:var(--mut);font-weight:600;padding:9px;border-bottom:2px solid var(--line);font-size:11px;text-transform:uppercase;background:var(--lav)}
-td{padding:9px;border-bottom:1px solid var(--lav);color:var(--txt)}
-tbody tr:hover{background:var(--lav)}
-.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
-.badge.sqli{background:#fde8e8;color:#c0392b}.badge.xss{background:#fdf0e3;color:#b9761f}
-.badge.rce{background:#f6e8f5;color:#a4359a}.badge.lfi{background:#e5edfb;color:#2f4fb0}
-.badge.anomaly{background:#eef6e6;color:#5a8a2e}.badge.def{background:var(--lav);color:#6b7394}
-.mono{font-family:'SFMono-Regular',Consolas,monospace;font-size:12px}
-.bar{height:8px;background:var(--lav);border-radius:4px;overflow:hidden;margin-top:6px}
-.bar>div{height:100%;border-radius:4px;background:var(--blue)}
-label{display:block;font-size:12px;color:var(--mut);margin:14px 0 6px;font-weight:500}
-select,input,textarea{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:10px;font-size:14px;font-family:inherit}
-select:focus,input:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(64,88,176,.12)}
-button.save{margin-top:18px;background:var(--blue);color:#fff;border:none;border-radius:8px;padding:11px 20px;font-weight:600;cursor:pointer;font-family:inherit}
-button.save:hover{background:#34489a}
-.toggle-row{display:flex;gap:10px;margin-top:8px}
-.toggle-row .opt{flex:1;text-align:center;padding:12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;background:#fff}
-.toggle-row .opt.on{border-color:var(--blue);background:var(--lav);color:var(--blue)}
-.msg{margin-top:14px;padding:10px;border-radius:8px;font-size:13px;display:none}
-.msg.ok{background:#e8f5ec;border:1px solid #57b877;color:#2c7a4b;display:block}
-.msg.err{background:#fde8e8;border:1px solid var(--red);color:#c0392b;display:block}
-.soon{background:var(--lav);border:1px dashed var(--blue);border-radius:10px;padding:20px;color:var(--navy);font-size:13px;text-align:center;margin-top:14px}
-.pill{font-size:11px;padding:2px 8px;border-radius:20px;background:var(--lav);color:var(--blue);border:1px solid #b9c4e8}
-.pill.off{background:#fde8e8;color:var(--red);border-color:#f0b8bc}
-.pill.det{background:#fdf0e3;color:var(--amb);border-color:#e8c99f}
-</style></head>
+<script src="/assets/chart.umd.min.js"></script>
+<link href="/assets/fonts.css" rel="stylesheet">
+<link href="/assets/dashboard.css?v=20270102b" rel="stylesheet"><script src="/assets/csp-helpers.js?v=20270102b"></script></head>
 <body>
-<div class="sidebar">
-  <div class="brand"><h1><img src="/assets/logo-64.png" alt="TurboShield" width="26" height="26" style="vertical-align:middle;margin-right:4px"> TurboShield</h1><div class="v">Gateway v1.0 · WAF Console</div></div>
+<div class="sidebar-backdrop" data-ts-click="toggleSidebar"></div>
+<div class="sidebar" id="sidebar">
+  <div class="brand"><div class="mark"><img src="/assets/logo-64.png" alt="TurboShield"></div><div><h1>TurboShield</h1><div class="v">Gateway v1.0 · WAF Console</div></div></div>
   <div class="nav" id="nav">
-    <div class="sec">Utama</div>
-    <a data-p="dash" class="active">📊 Dashboard</a>
+    <div class="sec">Pemantauan</div>
+    <a data-p="dash" class="active"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-lbl">Dashboard</span></a>
+    <a data-p="analytics"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span class="nav-lbl">Analitik Trafik</span></a>
+    <a data-p="threats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2.5 20h19L12 3z"/><path d="M12 10v4.5M12 17.6v.4"/></svg><span class="nav-lbl">Log Ancaman</span><span class="nav-pill ts-s1" id="nav-threat-pill"></span></a>
     <div class="sec">Keamanan</div>
-    <a data-p="waf">🛡️ WAF &amp; Security</a>
-    <a data-p="engines">🧩 Security Engines</a>
-    <a data-p="threats">🚨 Threat Log</a>
-    <a data-p="ratelimit">⏱️ Rate Limiting</a>
-    <a data-p="botprotect">🤖 Bot Protection</a>
+    <a data-p="waf"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/></svg><span class="nav-lbl">WAF &amp; Keamanan</span></a>
+    <a data-p="aliases"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="8" r="2.6"/><circle cx="9" cy="18" r="2.6"/><path d="M8.3 7.2l7 .5M7.2 8.5l1 7M16.4 10.3l-5 5.3"/></svg><span class="nav-lbl">Aliases &amp; ACL</span></a>
+    <a data-p="ratelimit"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.6 1.8M9 2.8h6"/></svg><span class="nav-lbl">Pembatasan Rate</span></a>
+    <a data-p="botprotect"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="8" width="15" height="11" rx="2.5"/><path d="M12 8V4.5M8.5 13.5h.4M15.1 13.5h.4M9.5 16.6h5"/></svg><span class="nav-lbl">Proteksi Bot</span></a>
+    <a data-p="engines"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2.5L4.5 13.5H11L9.8 21.5 18.5 10H12l1-7.5z"/></svg><span class="nav-lbl">Mesin Keamanan</span></a>
     <div class="sec">Jaringan</div>
-    <a data-p="proxy">🌐 Proxy &amp; Routing</a>
-    <a data-p="streams">🔀 Streams</a>
-    <div class="sec">Kecerdasan</div>
-    <a data-p="ai">🤖 AI &amp; Automation</a>
-    <a data-p="integ">📡 Integrasi &amp; Monitoring</a>
+    <a data-p="proxy"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="19" cy="18" r="2.6"/><path d="M7.4 10.8l9.2-3.6M7.4 13.2l9.2 3.6"/></svg><span class="nav-lbl">Proxy &amp; Perutean</span></a>
+    <a data-p="streams"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13M13 4.5L16.5 8 13 11.5M21 16H8M11 12.5L7.5 16l3.5 3.5"/></svg><span class="nav-lbl">Stream</span></a>
+    <div class="sec">Sistem</div>
+    <a data-p="ai"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg><span class="nav-lbl">AI &amp; Otomasi</span></a>
+    <a data-p="integ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M11 5.5l1.7-1.7a4 4 0 015.7 5.7L16.7 11M13 18.5l-1.7 1.7a4 4 0 01-5.7-5.7L7.3 13"/></svg><span class="nav-lbl">Integrasi &amp; Monitoring</span></a>
   </div>
+  <div class="side-foot">WAF <b>●</b> ModSecurity + OWASP CRS</div>
 </div>
 <div class="main">
   <div class="topbar">
-    <h2 id="ptitle">Dashboard</h2>
-    <div style="display:flex;align-items:center;gap:10px">
-      <select id="lang-sel" onchange="setLang(this.value)" style="width:auto;padding:6px 10px;font-size:13px">
+    <div class="ts-s2">
+      <button class="hamburger" id="hamburger" data-ts-click="toggleSidebar" title="Menu" aria-label="Toggle sidebar">☰</button>
+      <h2 id="ptitle">Dashboard</h2>
+    </div>
+    <div class="ts-s2">
+      <button id="help-btn" class="tb-btn" data-ts-click="toggleHelp">❓ Panduan</button>
+      <select id="lang-sel" data-ts-change="setLang" data-ts-arg-value="1">
         <option value="id">🇮🇩 Indonesia</option>
         <option value="en">🇬🇧 English</option>
       </select>
-      <button id="theme-btn" onclick="toggleTheme()" style="background:var(--lav);color:var(--blue);border:1px solid var(--line);border-radius:7px;padding:7px 12px;font-size:13px;cursor:pointer;font-weight:600">🌙</button>
+      <button id="theme-btn" class="tb-btn" data-ts-click="toggleTheme">🌙</button>
       <span class="user">👤 <b id="admin-email">admin</b></span>
-      <button class="btn-out" onclick="logout()" data-i18n="logout">Keluar</button>
+      <button class="btn-out" data-ts-click="logout" data-i18n="logout">Keluar</button>
     </div>
   </div>
 
   <!-- DASHBOARD -->
   <div class="page active" id="p-dash">
     <div class="cards">
-      <div class="stat b"><div class="lbl">🖥️ CPU</div><div class="num" id="s-cpu">–</div><div class="bar"><div id="b-cpu" style="width:0;background:var(--blue)"></div></div></div>
+      <div class="stat b"><div class="lbl">🖥️ CPU</div><div class="num" id="s-cpu">–</div><div class="bar"><div id="b-cpu" class="ts-s3"></div></div></div>
       <div class="stat a"><div class="lbl">🧠 Memori</div><div class="num" id="s-mem">–</div><div class="sub" id="s-mem-sub"></div></div>
       <div class="stat g"><div class="lbl">💾 Disk</div><div class="num" id="s-disk">–</div><div class="sub" id="s-disk-sub"></div></div>
-      <div class="stat r"><div class="lbl">🚨 Ancaman Diblokir</div><div class="num" id="s-threat">–</div><div class="sub">total di log</div></div>
+      <div class="stat r"><div class="lbl">🚨 Ancaman Diblokir</div><div class="num" id="s-threat">–</div><div class="sub" id="s-threat-sub">total di log</div></div>
     </div>
     <div class="grid2">
-      <div class="panel"><h3>📈 Serangan per Kategori</h3><div style="position:relative"><canvas id="chart-cat" height="200" style="background:var(--lav);border-radius:12px"></canvas><div id="chart-cat-empty" style="display:none;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;pointer-events:none">Belum ada serangan tercatat</div></div></div>
-      <div class="panel"><h3>🌡️ System Health</h3>
-        <table><tbody id="health-tbl"><tr><td colspan="2" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <div class="panel"><h3>📈 Serangan per Kategori</h3><div class="ts-s4"><canvas id="chart-cat" height="200" class="ts-s5"></canvas><div id="chart-cat-empty" class="ts-s6">Belum ada serangan tercatat</div></div></div>
+      <div class="panel"><h3>🌡️ Kesehatan Sistem</h3>
+        <table><tbody id="health-tbl"><tr><td colspan="2" class="ts-s7">Memuat…</td></tr></tbody></table>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h3>📊 Tren Serangan 24 Jam Terakhir (per jam, WIB)</h3><div class="ts-s4"><canvas id="chart-trend" height="200" class="ts-s5"></canvas><div id="chart-trend-empty" class="ts-s8">Belum ada serangan 24 jam terakhir</div></div></div>
+      <div class="panel"><h3>🎯 Penyerang &amp; Target Teratas</h3>
+        <p class="ts-s9"><b>Top IP</b> (klik untuk filter Threat Log)</p>
+        <div class="toplist" id="top-ips"><p class="ts-s10">Memuat…</p></div>
+        <p class="ts-s11"><b>Top URI</b></p>
+        <div class="toplist" id="top-uris"></div>
+        <p class="ts-s11"><b>Top Host</b></p>
+        <div class="toplist" id="top-hosts"></div>
       </div>
     </div>
     <div class="panel"><h3>🚨 Serangan Terbaru (Live Threat Feed)</h3>
-      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Status</th></tr></thead>
-      <tbody id="recent-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Metode</th><th>URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Status</th></tr></thead>
+      <tbody id="recent-tbl"><tr><td colspan="7" class="ts-s7">Memuat…</td></tr></tbody></table>
+    </div>
+  </div>
+
+
+  <!-- ANALITIK TRAFIK (Insight) -->
+  <div class="page" id="p-analytics">
+    <div class="panel"><h3>📈 Analitik Trafik Sah (access log)</h3>
+      <p class="ts-s10">Request, status, bytes, top talker IP &amp; URI per proxy host dari access log nginx (rollup menit/jam/hari). Access log dirotasi otomatis oleh worker.</p>
+      <div class="filter-bar">
+        <div class="fld"><label>Rentang</label><select id="an-hours"><option value="1">1 jam</option><option value="24" selected>24 jam</option><option value="168">7 hari</option><option value="720">30 hari</option><option value="2160">90 hari</option></select></div>
+        <div class="fld"><label>Proxy Host</label><select id="an-host"><option value="">Semua host</option></select></div>
+        <button class="save" data-ts-click="loadAnalytics">🔍 Terapkan</button>
+        <button class="save secondary" data-ts-click="ingestAnalytics">♻️ Ingest Log Sekarang</button>
+      </div>
+      <div class="logstat" id="an-logstat"><span>Memuat…</span></div>
+      <div class="cards ts-s12">
+        <div class="stat b"><div class="lbl">📥 Requests</div><div class="num" id="an-req">–</div><div class="sub" id="an-rps"></div></div>
+        <div class="stat g"><div class="lbl">💾 Bytes Terkirim</div><div class="num" id="an-bytes">–</div></div>
+        <div class="stat a"><div class="lbl">⚠️ Error 5xx</div><div class="num" id="an-5xx">–</div></div>
+        <div class="stat r"><div class="lbl">🚫 Error 4xx</div><div class="num" id="an-4xx">–</div></div>
+      </div>
+      <div class="ts-s4"><canvas id="chart-analytics" height="200" class="ts-s5"></canvas>
+      <div id="chart-analytics-empty" class="ts-s8">Belum ada data access log pada rentang ini</div></div>
+      <div class="msg" id="an-msg"></div>
+    </div>
+    <div class="panel ts-s13"><h3>🌐 Per Proxy Host</h3>
+      <table><thead><tr><th>Host</th><th>Requests</th><th>Rata-rata RPS</th><th>Bytes</th><th>4xx</th><th>5xx</th></tr></thead>
+      <tbody id="an-hosts-tbl"><tr><td colspan="6" class="ts-s7">Memuat…</td></tr></tbody></table>
+    </div>
+    <div class="grid2 ts-s13">
+      <div class="panel"><h3>🎯 Top Talker IP (by bytes)</h3><div class="toplist" id="an-top-ips"></div></div>
+      <div class="panel"><h3>🔗 Top URI (by bytes, tanpa query)</h3><div class="toplist" id="an-top-uris"></div></div>
+    </div>
+  </div>
+
+  <!-- ALIASES & ACL -->
+  <div class="page" id="p-aliases">
+    <div class="panel"><h3>🧱 Aliases (grup IP) <button class="save ts-s14" data-ts-click="openAliasForm">➕ Tambah Alias</button></h3>
+      <p class="ts-s10">Grup IP/CIDR manual atau URL-table threat feed (Spamhaus DROP, bogon) yang di-refresh berkala. Entri mendukung exclusion <code>!203.0.113.66</code> dan nesting <code>@alias_lain</code>.</p>
+      <table><thead><tr><th>Nama</th><th>Tipe</th><th>Entri</th><th>Feed</th><th>Dipakai Di</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="aliases-tbl"><tr><td colspan="7" class="ts-s7">Memuat…</td></tr></tbody></table>
+      <div class="filter-bar ts-s12">
+        <div class="fld"><label>Cek IP masuk alias / kena ACL apa</label><input id="al-lookup-ip" placeholder="contoh: 203.0.113.66"/></div>
+        <button class="save secondary" data-ts-click="lookupAlias">🔍 Cek IP</button>
+      </div>
+      <div class="msg" id="al-lookup-msg"></div>
+      <div class="msg" id="aliases-msg"></div>
+    </div>
+    <div class="panel ts-s15" id="alias-form">
+      <h3 id="alias-form-title">➕ Tambah Alias</h3>
+      <div class="ts-s16">
+        <div><label>Nama (huruf kecil/angka/_/-)</label><input id="al-name" placeholder="contoh: blocklist"/></div>
+        <div><label>Deskripsi</label><input id="al-desc" placeholder="opsional"/></div>
+        <div><label>Tipe</label><select id="al-kind" data-ts-change="aliasKindChanged"><option value="manual">Manual (daftar CIDR)</option><option value="urltable">URL-table (threat feed)</option></select></div>
+        <div><label><input type="checkbox" id="al-enabled" checked class="ts-s17"> Aktif</label></div>
+      </div>
+      <div id="al-feed-wrap" class="ts-s1">
+        <div class="ts-s16">
+          <div><label>Preset feed</label><select id="al-preset"><option value="">— URL custom —</option><option value="spamhaus_drop">Spamhaus DROP</option><option value="spamhaus_edrop">Spamhaus EDROP</option><option value="bogon_v4">Team Cymru Bogon IPv4</option><option value="bogon_v6">Team Cymru Bogon IPv6</option></select></div>
+          <div><label>Refresh tiap (jam)</label><input id="al-refresh" type="number" min="1" max="168" value="12"/></div>
+        </div>
+        <label>URL feed custom (http/https publik; kosong bila pakai preset)</label>
+        <input id="al-url" placeholder="https://contoh.id/blocklist.txt"/>
+      </div>
+      <label>Entri manual (satu per baris: IP/CIDR, <code>!IP</code> exclusion, <code>@alias</code> nesting)</label>
+      <textarea id="al-entries" rows="6" class="mono" placeholder="203.0.113.0/24&#10;!203.0.113.66&#10;2001:db8:1::/48"></textarea>
+      <div class="ts-s12"><button class="save" data-ts-click="saveAlias">💾 Simpan Alias</button>
+      <button class="save ts-s18" data-ts-click="__tsHide" data-ts-arg="alias-form">Batal</button></div>
+      <div class="msg" id="alias-msg"></div>
+    </div>
+    <div class="panel ts-s13"><h3>🚦 IP ACL per Proxy Host/Path <button class="save ts-s14" data-ts-click="openAclForm">➕ Tambah ACL</button></h3>
+      <p class="ts-s10"><b>Blocklist</b>: IP di alias ditolak, sisanya lolos. <b>Allow-only</b>: hanya IP di alias yang lolos (mis. panel hanya dari IP kantor). ACL path spesifik meng-override ACL host (<code>/</code>).</p>
+      <table><thead><tr><th>Host</th><th>Path</th><th>Mode</th><th>Alias</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="acls-tbl"><tr><td colspan="6" class="ts-s7">Memuat…</td></tr></tbody></table>
+    </div>
+    <div class="panel ts-s15" id="acl-form">
+      <h3>➕ Tambah / Ubah ACL</h3>
+      <div class="ts-s16">
+        <div><label>Proxy Host</label><select id="acl-host"></select></div>
+        <div><label>Path ( / = seluruh host)</label><input id="acl-path" value="/"/></div>
+        <div><label>Mode</label><select id="acl-mode"><option value="block">Blocklist (tolak isi alias)</option><option value="allow">Allow-only (hanya isi alias)</option></select></div>
+        <div><label>Alias</label><select id="acl-alias"></select></div>
+      </div>
+      <label class="ts-s19"><input type="checkbox" id="acl-enabled" checked class="ts-s17"> Aktif</label>
+      <div class="ts-s12"><button class="save" data-ts-click="saveAcl">💾 Simpan &amp; Reload WAF</button>
+      <button class="save ts-s18" data-ts-click="__tsHide" data-ts-arg="acl-form">Batal</button></div>
+      <div class="msg" id="acl-msg"></div>
     </div>
   </div>
 
   <!-- WAF -->
   <div class="page" id="p-waf">
     <div class="panel">
-      <h3>🛡️ Engine Mode <span class="pill" id="waf-pill">–</span></h3>
-      <p style="color:var(--mut);font-size:13px">Atur cara kerja WAF terhadap request berbahaya.</p>
+      <h3>🛡️ Setting Firewall WAF — ModSecurity + OWASP CRS <span class="pill" id="waf-pill">–</span></h3>
+      <p class="ts-s10">Atur cara kerja engine WAF yang terpasang (ModSecurity v3 + OWASP CRS) dengan form yang mudah dicustom. Nilai yang tampil adalah nilai live dari config. Panduan lengkap per field ada di panel kanan (tombol ❓ Panduan, bisa disembunyikan).</p>
+      <label>Preset siap pakai (satu klik, lalu periksa pratinjau sebelum Terapkan)</label>
+      <div class="toggle-row">
+        <div class="opt" data-ts-click="wafPreset" data-ts-arg="balanced">⚖️ Seimbang<br><small>Blocking, Paranoia 1, threshold 5/4</small></div>
+        <div class="opt" data-ts-click="wafPreset" data-ts-arg="strict">🔒 Ketat<br><small>Blocking, Paranoia 2, threshold 5/4</small></div>
+        <div class="opt" data-ts-click="wafPreset" data-ts-arg="monitor">👀 Pantau<br><small>DetectionOnly, catat saja</small></div>
+      </div>
+      <label>Mode Engine</label>
       <div class="toggle-row" id="mode-toggle">
         <div class="opt" data-m="On">🟢 Blocking<br><small>Blokir serangan (produksi)</small></div>
         <div class="opt" data-m="DetectionOnly">🟡 Detection<br><small>Catat saja, tak blokir</small></div>
         <div class="opt" data-m="Off">🔴 Off<br><small>WAF nonaktif</small></div>
       </div>
-      <label>Anomaly Scoring Threshold (OWASP CRS) — makin kecil makin ketat</label>
-      <input type="number" id="thr" min="1" max="100" value="5"/>
-      <button class="save" onclick="saveWaf()">💾 Simpan &amp; Reload WAF</button>
+      <div class="ts-s16">
+        <div><label>Paranoia Level CRS (1–4, makin tinggi makin ketat &amp; rawan false-positive)</label>
+          <select id="waf-pl"><option value="1">1 — Standar (disarankan)</option><option value="2">2 — Ketat</option><option value="3">3 — Sangat ketat</option><option value="4">4 — Maksimum (ahli)</option></select></div>
+        <div><label>Audit Log (pencatatan serangan)</label>
+          <select id="waf-audit"><option value="RelevantOnly">RelevantOnly — hanya event relevan (disarankan)</option><option value="On">On — catat semua request</option><option value="Off">Off — tidak mencatat (Log Ancaman kosong)</option></select></div>
+        <div><label>Anomaly Threshold Masuk / Inbound (1–100, makin kecil makin ketat)</label><input type="number" id="thr" min="1" max="100" value="5"/></div>
+        <div><label>Anomaly Threshold Keluar / Outbound (1–100)</label><input type="number" id="waf-thr-out" min="1" max="100" value="4"/></div>
+        <div><label>Batas Ukuran Body Request (MB)</label><input type="number" id="waf-reqbody" min="0.01" max="100" step="0.5" value="12.5"/></div>
+        <div><label>Batas Ukuran Body Response yang Diperiksa (MB)</label><input type="number" id="waf-respbody" min="0.01" max="10" step="0.5" value="1"/></div>
+      </div>
+      <h4 class="ts-s22">🧩 Kebijakan Protokol CRS (yang diizinkan)</h4>
+      <div class="ts-s16">
+        <div><label>Metode HTTP yang Diizinkan (pisah koma)</label><input id="waf-methods" placeholder="GET, HEAD, POST, OPTIONS"/></div>
+        <div><label>Versi HTTP yang Diizinkan (pisah koma)</label><input id="waf-versions" placeholder="HTTP/1.0, HTTP/1.1, HTTP/2"/></div>
+        <div><label>Content-Type Request yang Diizinkan (pisah koma)</label><input id="waf-ctypes" placeholder="application/json, multipart/form-data"/></div>
+      </div>
+      <h4 class="ts-s22">📏 Batas Argumen (0 = nonaktif / default CRS)</h4>
+      <div class="ts-s16">
+        <div><label>Maks Jumlah Argumen per Request</label><input type="number" id="waf-maxargs" min="0" max="10000" value="0"/></div>
+        <div><label>Maks Panjang Satu Argumen (karakter)</label><input type="number" id="waf-arglen" min="0" max="1000000" value="0"/></div>
+        <div><label>Maks Total Panjang Argumen (karakter)</label><input type="number" id="waf-totalarg" min="0" max="10000000" value="0"/></div>
+      </div>
+      <label>Pratinjau Perubahan (dibandingkan nilai live)</label>
+      <div id="waf-diff" class="soon">Tidak ada perubahan dari nilai live.</div>
+      <button class="save" data-ts-click="saveWaf">💾 Terapkan &amp; Reload WAF</button>
+      <button class="btn" data-ts-click="wafResetDefaults">↩️ Kembalikan Default</button>
       <div class="msg" id="waf-msg"></div>
     </div>
-    <div class="panel" style="margin-top:16px">
-      <h3>✏️ Custom Rules</h3>
-      <p style="color:var(--mut);font-size:13px">Aturan khusus (whitelist IP, blokir User-Agent, rate-limit). Format ModSecurity SecLang.</p>
+    <div class="panel ts-s13">
+      <h3>✏️ Aturan Khusus</h3>
+      <p class="ts-s10">Aturan khusus (whitelist IP, blokir User-Agent, rate-limit). Format ModSecurity SecLang.</p>
       <textarea id="custom" rows="12" class="mono"></textarea>
-      <button class="save" onclick="saveCustom()">💾 Simpan Custom Rules &amp; Reload</button>
+      <button class="save" data-ts-click="saveCustom">💾 Simpan Custom Rules &amp; Reload</button>
       <div class="msg" id="custom-msg"></div>
+    </div>
+    <div class="panel ts-s13">
+      <h3>🧩 CRS Rule Exclusion per Host/Path + DetectionOnly per Host</h3>
+      <p class="ts-s10">Nonaktifkan rule CRS tertentu untuk host/path yang false-positive (klik rule-id di Threat Log untuk mengisi form ini), dan atur mode WAF per host (DetectionOnly = learning mode, catat saja).</p>
+      <div class="ts-s20">
+        <div><label>Proxy Host</label><select id="ex-host-mode-host"></select></div>
+        <div><label>Mode WAF host</label><select id="ex-host-mode"><option value="On">🟢 On — Blocking</option><option value="DetectionOnly">🟡 DetectionOnly — learning</option><option value="Off">🔴 Off</option></select></div>
+        <div><label>Paranoia host (override)</label><select id="ex-host-pl"><option value="0">Ikut global</option><option value="1">1 — Standar</option><option value="2">2 — Ketat</option><option value="3">3 — Sangat ketat</option><option value="4">4 — Maksimum</option></select></div>
+        <button class="save" data-ts-click="saveHostMode">💾 Terapkan Mode</button>
+      </div>
+      <div class="msg" id="ex-mode-msg"></div>
+      <table class="ts-s21"><thead><tr><th>Host</th><th>Path</th><th>Rule-ID</th><th>Catatan</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="exclusions-tbl"><tr><td colspan="6" class="ts-s7">Memuat…</td></tr></tbody></table>
+      <h4 class="ts-s22">➕ Tambah Exclusion</h4>
+      <div class="ts-s16">
+        <div><label>Proxy Host</label><select id="ex-host"></select></div>
+        <div><label>Path ( / = seluruh host)</label><input id="ex-path" value="/"/></div>
+        <div><label>Rule-ID CRS (pisah koma)</label><input id="ex-rules" placeholder="contoh: 942100, 949110"/></div>
+        <div><label>Catatan</label><input id="ex-note" placeholder="alasan false-positive"/></div>
+      </div>
+      <button class="save" data-ts-click="saveExclusion">💾 Simpan Exclusion &amp; Reload</button>
+      <div class="msg" id="ex-msg"></div>
     </div>
   </div>
 
@@ -158,65 +246,110 @@ button.save:hover{background:#34489a}
   <!-- SECURITY ENGINES -->
   <div class="page" id="p-engines">
     <div class="panel">
-      <h3>🧩 Security Engines</h3>
-      <p style="color:var(--mut);font-size:13px">Mode aktif: Coraza/ModSecurity sebagai primary WAF + CrowdSec sebagai extra IPS/reputation layer. open-appsec diskip dulu.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>Primary WAF: Coraza / ModSecurity CRS</b><p class="mono" id="eng-coraza">loading</p><span class="pill">aktif</span><p style="color:var(--mut);font-size:12px;margin-top:10px">Mendeteksi dan memblokir serangan HTTP per request via OWASP CRS.</p></div>
-        <div style="border:1px solid var(--line);border-radius:10px;padding:14px"><b>Extra Protection: CrowdSec</b><p class="mono" id="eng-crowdsec">loading</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><label><input type="checkbox" id="eng-crowdsec-enabled" style="width:auto"> Aktifkan CrowdSec</label><button class="btn small" onclick="refreshCrowdsec()">🔄 Status</button></div><label style="display:block;margin-top:8px">Mode</label><select id="eng-crowdsec-mode"><option value="detect">Detect only</option><option value="block">Block (butuh bouncer)</option></select><p style="color:var(--mut);font-size:12px;margin-top:10px">Membaca log Coraza/nginx lalu membuat keputusan ban IP. Blocking butuh bouncer.</p></div>
+      <h3>🧩 Mesin Keamanan</h3>
+      <p class="ts-s10">Mode aktif: ModSecurity + OWASP CRS sebagai WAF utama, CrowdSec sebagai lapisan IPS/reputasi tambahan.</p>
+      <div class="ts-s16">
+        <div class="ts-s23"><b>WAF Utama: ModSecurity + OWASP CRS</b><p class="mono" id="eng-coraza">Memuat…</p><span class="pill">aktif</span><p class="ts-s24">Mendeteksi dan memblokir serangan HTTP per request via OWASP CRS.</p></div>
+        <div class="ts-s23"><b>Proteksi Tambahan: CrowdSec</b><p class="mono" id="eng-crowdsec">Memuat…</p><div class="ts-s25"><label><input type="checkbox" id="eng-crowdsec-enabled" class="ts-s17"> Aktifkan CrowdSec</label><button class="btn small" data-ts-click="refreshCrowdsec">🔄 Status</button></div><label class="ts-s26">Mode</label><select id="eng-crowdsec-mode"><option value="detect">Deteksi saja</option><option value="block">Blokir (butuh bouncer)</option></select><p class="ts-s24">Membaca log ModSecurity/nginx lalu membuat keputusan ban IP. Pemblokiran butuh bouncer.</p></div>
       </div>
-      <button class="save" style="margin-top:14px" onclick="saveEngines()">💾 Simpan Pilihan</button>
-      <button class="btn small" style="margin-left:8px" onclick="reloadCrowdsec()">♻️ Restart CrowdSec/Bouncer</button>
+      <button class="save ts-s21" data-ts-click="saveEngines">💾 Simpan Pilihan</button>
+      <button class="btn small ts-s27" data-ts-click="reloadCrowdsec">♻️ Muat Ulang CrowdSec/Bouncer</button>
       <div class="msg" id="eng-msg"></div>
     </div>
   </div>
 
   <!-- THREATS -->
   <div class="page" id="p-threats">
-    <div class="panel"><h3>🚨 Threat Log Lengkap</h3>
-      <table><thead><tr><th>Waktu</th><th>IP</th><th>Method</th><th>URI</th><th>Kategori</th><th>Pesan Rule</th></tr></thead>
+
+    <div class="panel ts-s28"><h3>🔴 Tampilan Langsung (SSE realtime) <span class="pill off" id="live-pill">berhenti</span></h3>
+      <div class="filter-bar">
+        <div class="fld"><label>Kategori</label><select id="live-cat"><option value="">Semua</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
+        <div class="fld"><label>IP</label><input id="live-ip" placeholder="opsional"/></div>
+        <div class="fld"><label>Host</label><input id="live-host" placeholder="opsional"/></div>
+        <button class="save" id="live-btn" data-ts-click="toggleLive">▶️ Mulai Live</button>
+        <button class="save secondary" data-ts-click="__tsClear" data-ts-arg="live-tbl">🧹 Bersihkan</button>
+      </div>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Host / URI</th><th>Kategori</th><th>Rule-ID (klik = exclusion)</th><th>Aksi</th></tr></thead>
+      <tbody id="live-tbl"><tr><td colspan="6" class="ts-s7">Klik “Mulai Live” untuk streaming event ancaman baru (maks 100 baris ditampilkan).</td></tr></tbody></table>
+    </div>
+
+    <div class="panel"><h3>🚨 Log Ancaman Lengkap</h3>
+      <div class="filter-bar">
+        <div class="fld"><label>Cari (IP / URI)</label><input id="th-q" placeholder="contoh: 1.2.3.4 atau /wp-admin"/></div>
+        <div class="fld"><label>Kategori</label><select id="th-cat"><option value="">Semua kategori</option><option value="sqli">SQL Injection</option><option value="xss">XSS</option><option value="rce">RCE</option><option value="lfi">LFI / Traversal</option><option value="anomaly">Anomaly</option></select></div>
+        <div class="fld"><label>IP</label><input id="th-ip" placeholder="contoh: 203.0.113.10"/></div>
+        <div class="fld"><label>Rentang waktu</label><select id="th-range"><option value="">Semua waktu</option><option value="1">1 jam terakhir</option><option value="24">24 jam terakhir</option><option value="168">7 hari terakhir</option><option value="720">30 hari terakhir</option></select></div>
+        <div class="fld ts-s29"><label>Per halaman</label><select id="th-pagesize"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select></div>
+        <button class="save" data-ts-click="threatFirst">🔍 Terapkan</button>
+        <button class="save secondary" data-ts-click="resetThreatFilters">↺ Reset</button>
+        <button class="save secondary" data-ts-click="exportThreats" data-ts-arg="csv">⬇ CSV</button>
+        <button class="save secondary" data-ts-click="exportThreats" data-ts-arg="json">⬇ JSON</button>
+      </div>
+      <p id="threats-total" class="ts-s30"></p>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th class="hide-mobile">Metode</th><th>Host / URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Jumlah</th><th class="hide-mobile">Pesan Rule / Rule-ID</th><th>Aksi</th></tr></thead>
       <tbody id="threats-tbl"></tbody></table>
+      <div class="pager">
+        <button class="save secondary" id="th-prev" data-ts-click="threatPrev">← Sebelumnya</button>
+        <span id="th-page-info">Halaman 1</span>
+        <button class="save secondary" id="th-next" data-ts-click="threatNext">Berikutnya →</button>
+      </div>
+    </div>
+
+    <div class="panel ts-s13"><h3>🗂️ Log Audit &amp; Rotasi</h3>
+      <div class="logstat" id="log-status"><span>Memuat status log…</span></div>
+      <div class="ts-s31">
+        <button class="save secondary" data-ts-click="loadLogStatus">🔄 Muat Ulang Status</button>
+        <button class="save" data-ts-click="rotateLog">♻️ Rotasi Log Sekarang</button>
+      </div>
+      <div class="msg" id="log-msg"></div>
+      <div class="filter-bar ts-s21">
+        <div class="fld"><label>Cari di log audit mentah (IP / URI / host / pesan)</label><input id="log-q" placeholder="contoh: 203.0.113.10 atau wp-admin"/></div>
+        <button class="save" data-ts-click="loadAuditLog">📖 Baca Log</button>
+      </div>
+      <table><thead><tr><th>Waktu (WIB)</th><th>IP</th><th>Metode</th><th>Host / URI</th><th>Kategori</th><th>Tingkat Bahaya</th><th>Status</th><th>Detail</th></tr></thead>
+      <tbody id="audit-tbl"><tr><td colspan="8" class="ts-s7">Klik “Baca Log” untuk melihat event audit terakhir (teredaksi).</td></tr></tbody></table>
     </div>
   </div>
 
   <!-- RATE LIMITING -->
   <div class="page" id="p-ratelimit">
     <div class="panel">
-      <h3>⏱️ Rate Limiting per Host <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openRlForm()">➕ Tambah Rule</button></h3>
-      <p style="color:var(--mut);font-size:13px">Batasi laju request per scope (IP/header/cookie/API-key) untuk path tertentu di suatu host. Contoh: <code>/login</code> 5 req/menit per-IP, <code>/api</code> 100 req/detik per API-key.</p>
+      <h3>⏱️ Pembatasan Rate per Host <button class="save ts-s14" data-ts-click="openRlForm">➕ Tambah Rule</button></h3>
+      <p class="ts-s10">Batasi laju request per scope (IP/header/cookie/API-key) untuk path tertentu di suatu host. Contoh: <code>/login</code> 5 req/menit per-IP, <code>/api</code> 100 req/detik per API-key.</p>
       <table><thead><tr><th>Host</th><th>Path</th><th>Scope</th><th>Limit</th><th>Burst</th><th>Status</th><th>Aksi</th></tr></thead>
-      <tbody id="rl-tbl"><tr><td colspan="7" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <tbody id="rl-tbl"><tr><td colspan="7" class="ts-s7">Memuat…</td></tr></tbody></table>
     </div>
-    <div class="panel" id="rl-form" style="display:none;margin-top:16px">
+    <div class="panel ts-s15" id="rl-form">
       <h3 id="rl-form-title">➕ Tambah Rate-Limit Rule</h3>
       <label>Proxy Host</label>
       <select id="rl-host"></select>
       <label>Path Prefix (contoh: /login, /api, / untuk semua)</label>
       <input id="rl-path" value="/"/>
       <label>Scope (siapa yang dihitung)</label>
-      <select id="rl-scope" onchange="rlScopeChanged()">
+      <select id="rl-scope" data-ts-change="rlScopeChanged">
         <option value="ip">Per-IP</option>
         <option value="header">Per-Header</option>
         <option value="cookie">Per-Cookie</option>
         <option value="apikey">Per-API-Key</option>
       </select>
-      <div id="rl-keyname-wrap" style="display:none">
+      <div id="rl-keyname-wrap" class="ts-s1">
         <label id="rl-keyname-lbl">Nama Header/Cookie</label>
         <input id="rl-keyname" placeholder="contoh: X-API-Key atau session_id"/>
-        <div id="rl-keysrc-wrap" style="display:none">
+        <div id="rl-keysrc-wrap" class="ts-s1">
           <label>Sumber API Key</label>
           <select id="rl-keysrc"><option value="header">Header</option><option value="query">Query param</option></select>
         </div>
       </div>
-      <div style="display:flex;gap:12px">
-        <div style="flex:1"><label>Rate</label><input id="rl-rate" type="number" min="1" value="5"/></div>
-        <div style="flex:1"><label>Per</label><select id="rl-unit"><option value="m">menit</option><option value="s">detik</option></select></div>
-        <div style="flex:1"><label>Burst (opsional)</label><input id="rl-burst" type="number" min="0" value="0" placeholder="auto=2x rate"/></div>
+      <div class="ts-s32">
+        <div class="ts-s33"><label>Rate</label><input id="rl-rate" type="number" min="1" value="5"/></div>
+        <div class="ts-s33"><label>Per</label><select id="rl-unit"><option value="m">menit</option><option value="s">detik</option></select></div>
+        <div class="ts-s33"><label>Burst (opsional)</label><input id="rl-burst" type="number" min="0" value="0" placeholder="auto=2x rate"/></div>
       </div>
-      <label style="margin-top:10px"><input type="checkbox" id="rl-nodelay" checked style="width:auto;display:inline"> Nodelay (tolak langsung saat burst habis, bukan antre)</label>
-      <button class="save" onclick="saveRl()">💾 Simpan &amp; Reload WAF</button>
-      <button class="save" style="background:var(--lav);color:var(--navy)" onclick="closeRlForm()">Batal</button>
+      <label class="ts-s19"><input type="checkbox" id="rl-nodelay" checked class="ts-s34"> Nodelay (tolak langsung saat burst habis, bukan antre)</label>
+      <button class="save" data-ts-click="saveRl">💾 Simpan &amp; Reload WAF</button>
+      <button class="save ts-s18" data-ts-click="closeRlForm">Batal</button>
       <div class="msg" id="rl-msg"></div>
-      <p style="color:var(--mut);font-size:12px;margin-top:10px">💡 Contoh cepat: <b>Login</b> → path <code>/login</code>, scope Per-IP, 5/menit. <b>API</b> → path <code>/api</code>, scope Per-API-Key, 100/detik. <b>Homepage</b> → jangan buat rule (unlimited by default).</p>
+      <p class="ts-s24">💡 Contoh cepat: <b>Login</b> → path <code>/login</code>, scope Per-IP, 5/menit. <b>API</b> → path <code>/api</code>, scope Per-API-Key, 100/detik. <b>Homepage</b> → jangan buat rule (unlimited by default).</p>
     </div>
   </div>
 
@@ -224,16 +357,16 @@ button.save:hover{background:#34489a}
   <div class="page" id="p-botprotect">
     <div class="panel">
       <h3>🤖 Mode Challenge <span class="pill" id="bot-mode-pill">–</span></h3>
-      <p style="color:var(--mut);font-size:13px">Bot non-jahat (curl, python-requests, scraper generik) tanpa infra CAPTCHA — pilih perlakuannya:</p>
+      <p class="ts-s10">Bot non-jahat (curl, python-requests, scraper generik) tanpa infra CAPTCHA — pilih perlakuannya:</p>
       <div class="toggle-row" id="bot-mode-toggle">
-        <div class="opt" data-m="log">📝 Log Only<br><small>Tercatat di Threat Log, tetap diteruskan (fail-open)</small></div>
+        <div class="opt" data-m="log">📝 Hanya Catat<br><small>Tercatat di Threat Log, tetap diteruskan (fail-open)</small></div>
         <div class="opt" data-m="block">🚫 Block<br><small>Ditolak 403 (lebih ketat, bisa false-positive)</small></div>
       </div>
     </div>
-    <div class="grid2" style="margin-top:16px">
+    <div class="grid2 ts-s13">
       <div class="panel">
         <h3>✅ Allow-list (bot resmi, tak diganggu)</h3>
-        <p style="color:var(--mut);font-size:12px">Verifikasi via User-Agent string saja (bisa dipalsukan) — cukup untuk niat "jangan ganggu SEO crawler".</p>
+        <p class="ts-s35">Verifikasi via User-Agent string saja (bisa dipalsukan) — cukup untuk niat "jangan ganggu SEO crawler".</p>
         <div id="bot-allow-list"></div>
       </div>
       <div class="panel">
@@ -241,11 +374,11 @@ button.save:hover{background:#34489a}
         <div id="bot-block-list"></div>
       </div>
     </div>
-    <div class="panel" style="margin-top:16px">
+    <div class="panel ts-s13">
       <h3>⚠️ Challenge-list (bot/tool netral)</h3>
       <div id="bot-challenge-list"></div>
     </div>
-    <div class="panel" style="margin-top:16px">
+    <div class="panel ts-s13">
       <h3>➕ Tambah Kategori Custom</h3>
       <label>Kategori</label>
       <select id="bot-c-section"><option value="allow">Allow</option><option value="challenge">Challenge</option><option value="block">Block</option></select>
@@ -255,7 +388,7 @@ button.save:hover{background:#34489a}
       <input id="bot-c-label" placeholder="contoh: YandexBot"/>
       <label>User-Agent pattern (pisahkan koma jika lebih dari satu)</label>
       <input id="bot-c-ua" placeholder="contoh: YandexBot, Yandex"/>
-      <button class="save" onclick="addBotCustom()">➕ Tambah &amp; Reload WAF</button>
+      <button class="save" data-ts-click="addBotCustom">➕ Tambah &amp; Reload WAF</button>
       <div class="msg" id="bot-c-msg"></div>
     </div>
   </div>
@@ -263,65 +396,142 @@ button.save:hover{background:#34489a}
   <!-- PROXY -->
   <div class="page" id="p-proxy">
     <div class="panel">
-      <h3>🌐 Proxy Hosts <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openHostForm()">➕ Tambah Host</button></h3>
-      <table><thead><tr><th>Domain</th><th>Upstream</th><th>WAF</th><th>SSL</th><th>WS</th><th>Aksi</th></tr></thead>
-      <tbody id="hosts-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <h3>🌐 Proxy Hosts <button class="save ts-s14" data-ts-click="openHostForm">➕ Tambah Host</button></h3>
+      <table><thead><tr><th>Domain</th><th>Upstream</th><th>WAF</th><th>SSL</th><th>WS</th><th>Fitur</th><th>Aksi</th></tr></thead>
+      <tbody id="hosts-tbl"><tr><td colspan="7" class="ts-s7">Memuat…</td></tr></tbody></table>
     </div>
 
     <!-- Form add/edit host -->
-    <div class="panel" id="host-form" style="margin-top:16px;display:none">
+    <div class="panel ts-s36" id="host-form">
       <h3 id="host-form-title">➕ Tambah Proxy Host</h3>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div class="ts-s16">
         <div><label>Domain (contoh: app.teelee.my.id)</label><input id="f-domain" placeholder="app.teelee.my.id"/></div>
         <div><label>Upstream / Backend (host:port)</label><input id="f-upstream" placeholder="192.168.1.10:3000"/></div>
         <div><label>Scheme ke backend</label><select id="f-scheme"><option value="http">http</option><option value="https">https</option></select></div>
-        <div><label data-i18n="waf_protect">🛡️ Proteksi WAF (Coraza/ModSecurity)</label>
+        <div><label data-i18n="waf_protect">🛡️ Proteksi WAF (ModSecurity/CRS)</label>
           <select id="f-waf">
             <option value="Off">🔴 Off — WAF disable (normal page)</option>
             <option value="On">🟢 On — Blocking (blokir serangan)</option>
             <option value="DetectionOnly">🟡 Detection Only (catat saja)</option>
           </select></div>
-        </div>
-        <div style="grid-column:1/3"><label data-i18n="options">Opsi</label>
-          <div style="display:flex;gap:14px;margin-top:10px;font-size:13px">
-            <label style="margin:0"><input type="checkbox" id="f-ws" checked style="width:auto"> WebSocket</label>
-            <label style="margin:0"><input type="checkbox" id="f-exploit" checked style="width:auto"> Block Exploits</label>
-            <label style="margin:0"><input type="checkbox" id="f-forcessl" style="width:auto"> Force SSL</label>
+        <div class="ts-s37"><label data-i18n="options">Opsi</label>
+          <div class="ts-s38">
+            <label class="ts-s39"><input type="checkbox" id="f-ws" checked class="ts-s17"> WebSocket</label>
+            <label class="ts-s39"><input type="checkbox" id="f-exploit" checked class="ts-s17"> Block Exploits</label>
+            <label class="ts-s39"><input type="checkbox" id="f-forcessl" class="ts-s17"> Force SSL</label>
           </div>
         </div>
       </div>
+
+      <div class="ts-s16">
+        <div><label>Preset Header Keamanan</label>
+          <select id="f-headers"><option value="off">Off</option><option value="basic">Basic (nosniff, frame, referrer, permissions)</option><option value="strict">Strict (+ HSTS di SSL, CSP)</option></select></div>
+        <div><label>SNI upstream (bila verifikasi TLS aktif)</label><input id="f-sni" placeholder="kosong = Host request"/></div>
+      </div>
+      <label class="ts-s19"><input type="checkbox" id="f-tls-verify" class="ts-s17"> Verifikasi sertifikat TLS upstream (proxy_ssl_verify, scheme https)</label>
+      <label>Upstream tambahan / load balancing (satu per baris: <code>host:port [weight] [max_fails] [fail_timeout_detik]</code>; kosong = upstream tunggal di atas)</label>
+      <textarea id="f-upstreams" rows="3" class="mono" placeholder="10.0.0.1:3000 2 3 10&#10;10.0.0.2:3000 1 3 10"></textarea>
       <label>Custom Nginx Config (opsional — disisipkan dalam server block)</label>
       <textarea id="f-custom" rows="5" class="mono" placeholder="# contoh:&#10;proxy_read_timeout 300s;&#10;add_header X-Custom yes;"></textarea>
-      <div style="margin-top:14px">
-        <button class="save" onclick="saveHost()">💾 Simpan &amp; Reload</button>
-        <button class="save" style="background:var(--lav);color:var(--navy)" onclick="closeHostForm()">Batal</button>
+      <div class="ts-s21">
+        <button class="save" data-ts-click="saveHost">💾 Simpan &amp; Reload</button>
+        <button class="save ts-s18" data-ts-click="closeHostForm">Batal</button>
       </div>
       <div class="msg" id="host-msg"></div>
     </div>
 
     <!-- SSL manager -->
-    <div class="panel" id="ssl-panel" style="margin-top:16px;display:none">
+    <div class="panel ts-s36" id="ssl-panel">
       <h3>🔒 SSL untuk <span id="ssl-domain" class="pill"></span></h3>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
-        <div style="border:1px solid var(--line);border-radius:10px;padding:16px">
-          <h4 style="font-size:14px;margin-bottom:8px">🌐 Let's Encrypt (otomatis)</h4>
-          <p style="color:var(--mut);font-size:12px">Domain harus sudah mengarah ke IP server ini.</p>
+      <div class="ts-s40">
+        <div class="ts-s41">
+          <h4 class="ts-s42">🌐 Let's Encrypt (otomatis)</h4>
+          <p class="ts-s35">Domain harus sudah mengarah ke IP server ini.</p>
           <label>Email (opsional, utk notifikasi kedaluwarsa)</label>
           <input id="le-email" placeholder="admin@teelee.my.id"/>
-          <button class="save" onclick="reqLE()">🔐 Terbitkan Sertifikat</button>
+          <button class="save" data-ts-click="reqLE">🔐 Terbitkan Sertifikat</button>
         </div>
-        <div style="border:1px solid var(--line);border-radius:10px;padding:16px">
-          <h4 style="font-size:14px;margin-bottom:8px">📤 Upload Sertifikat Sendiri</h4>
-          <label>Certificate (fullchain PEM)</label>
-          <textarea id="up-cert" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-          <label>Private Key (PEM)</label>
-          <textarea id="up-key" rows="4" class="mono" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-          <button class="save" onclick="uploadCert()">📤 Upload &amp; Aktifkan</button>
+        <div class="ts-s41">
+          <h4 class="ts-s42">📤 Upload Sertifikat Sendiri</h4>
+          <label>Mode Upload</label>
+          <select id="ssl-mode" data-ts-change="sslModeChange">
+            <option value="separate">Cert + Private Key terpisah</option>
+            <option value="pem">Bundle PEM satu file (fullchain + key)</option>
+            <option value="pfx">Bundle PKCS#12 (.pfx / .p12)</option>
+          </select>
+          <div id="ssl-separate">
+            <label>Sertifikat (fullchain PEM)</label>
+            <textarea id="up-cert" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+            <label>Private Key (PEM)</label>
+            <textarea id="up-key" rows="4" class="mono" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+          </div>
+          <div id="ssl-bundle-pem" class="ts-s1">
+            <label>File Bundle PEM (.pem / .crt berisi fullchain + private key)</label>
+            <input type="file" id="bundle-pem-file" accept=".pem,.crt,.cer,.txt"/>
+            <label>atau tempel isi bundle PEM</label>
+            <textarea id="bundle-pem-text" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE----- ... -----BEGIN PRIVATE KEY-----"></textarea>
+          </div>
+          <div id="ssl-bundle-pfx" class="ts-s1">
+            <label>File Bundle PKCS#12 (.pfx / .p12)</label>
+            <input type="file" id="bundle-pfx-file" accept=".pfx,.p12"/>
+            <label>Password Bundle</label>
+            <input type="password" id="bundle-pfx-pass" autocomplete="off" placeholder="password .pfx"/>
+          </div>
+          <button class="save" data-ts-click="uploadCert">📤 Upload &amp; Aktifkan</button>
         </div>
       </div>
       <div class="msg" id="ssl-msg"></div>
-      <div style="margin-top:12px"><button class="save" style="background:var(--lav);color:var(--navy)" onclick="document.getElementById('ssl-panel').style.display='none'">Tutup</button></div>
+      <div class="ts-s12"><button class="save ts-s18" data-ts-click="__tsHide" data-ts-arg="ssl-panel">Tutup</button></div>
     </div>
+    <div class="panel ts-s13">
+      <h3>🔐 Basic Auth &amp; mTLS per Host/Path</h3>
+      <p class="ts-s10">Basic auth diverifikasi backend dashboard via <code>auth_request</code> (password hanya hash PBKDF2). mTLS: upload CA, klien wajib sertifikat (mode on) atau opsional; DN diteruskan ke upstream sebagai <code>X-Client-Cert-DN</code>.</p>
+      <table><thead><tr><th>Host</th><th>Path</th><th>User</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="basicauth-tbl"><tr><td colspan="5" class="ts-s7">Memuat…</td></tr></tbody></table>
+      <div class="ts-s43">
+        <div><label>Proxy Host</label><select id="ba-host"></select></div>
+        <div><label>Path</label><input id="ba-path" value="/"/></div>
+        <div><label>Username</label><input id="ba-user" placeholder="contoh: operator"/></div>
+        <div><label>Password (min 12 karakter)</label><input id="ba-pass" type="password" autocomplete="new-password"/></div>
+      </div>
+      <button class="save" data-ts-click="saveBasicAuth">💾 Simpan Basic Auth &amp; Reload</button>
+      <div class="msg" id="ba-msg"></div>
+      <h4 class="ts-s44">🪪 Sertifikat Klien mTLS</h4>
+      <div class="ts-s16">
+        <div><label>Proxy Host (SSL harus aktif)</label><select id="mtls-host"></select></div>
+        <div><label>Mode</label><select id="mtls-mode"><option value="off">Off</option><option value="on">On — wajib sertifikat klien</option><option value="optional">Optional — terima bila ada</option></select></div>
+      </div>
+      <label>CA Certificate (PEM; kosongkan bila sudah pernah upload)</label>
+      <textarea id="mtls-ca" rows="4" class="mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+      <button class="save" data-ts-click="saveMtls">💾 Simpan mTLS &amp; Reload</button>
+      <div class="msg" id="mtls-msg"></div>
+    </div>
+
+    <div class="panel ts-s13">
+      <h3>🕐 Schedules (jendela waktu WIB)</h3>
+      <p class="ts-s10">Mode WAF / ACL / TV portal hanya berlaku pada jendela waktu tertentu (mis. DetectionOnly jam kerja, blocking penuh malam). Worker mengevaluasi tiap menit dan me-reload WAF saat transisi. Jendela boleh melewati tengah malam (22:00–06:00).</p>
+      <table><thead><tr><th>Nama</th><th>Host</th><th>Jenis</th><th>Nilai</th><th>Hari</th><th>Jam WIB</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="schedules-tbl"><tr><td colspan="8" class="ts-s7">Memuat…</td></tr></tbody></table>
+      <div class="ts-s43">
+        <div><label>Nama jadwal</label><input id="sch-name" placeholder="contoh: blocking-malam"/></div>
+        <div><label>Host (* = semua; TV abaikan host)</label><select id="sch-host"></select></div>
+        <div><label>Jenis</label><select id="sch-kind" data-ts-change="scheduleKindChanged"><option value="waf_mode">Mode WAF</option><option value="acl">IP ACL on/off</option><option value="tv">TV portal</option></select></div>
+        <div><label>Nilai saat jendela aktif</label><select id="sch-value"></select></div>
+        <div><label>Hari (1=Senin … 7=Minggu, pisah koma)</label><input id="sch-days" value="1,2,3,4,5"/></div>
+        <div class="ts-s45"><div class="ts-s33"><label>Mulai</label><input id="sch-start" value="22:00"/></div><div class="ts-s33"><label>Selesai</label><input id="sch-end" value="06:00"/></div></div>
+      </div>
+      <button class="save" data-ts-click="saveSchedule">💾 Simpan Jadwal</button>
+      <div class="msg" id="sch-msg"></div>
+    </div>
+
+    <div class="panel ts-s13">
+      <h3>💓 Riwayat Kesehatan &amp; Kualitas Upstream <button class="save ts-s14" data-ts-click="probeHealth">🔌 Probe Sekarang</button></h3>
+      <p class="ts-s10">Probe TCP berkala (worker tiap 5 menit) per upstream: latency rata-rata/maks dan loss % 24 jam terakhir — membedakan masalah WAF vs backend.</p>
+      <table><thead><tr><th>Host</th><th>Upstream</th><th>Status Terakhir</th><th>Sampel</th><th>Loss</th><th>Latency Rata-rata</th><th>Latency Maks</th><th>Terakhir (WIB)</th></tr></thead>
+      <tbody id="health-tbl2"><tr><td colspan="8" class="ts-s7">Memuat…</td></tr></tbody></table>
+      <div class="msg" id="health-msg"></div>
+    </div>
+
   </div>
 
 
@@ -329,25 +539,25 @@ button.save:hover{background:#34489a}
   <!-- STREAMS -->
   <div class="page" id="p-streams">
     <div class="panel">
-      <h3>🔀 Streams <button class="save" style="margin:0 0 0 auto;padding:7px 14px" onclick="openStreamForm()">➕ Tambah Stream</button></h3>
-      <p style="color:var(--mut);font-size:13px">TCP/UDP forwarding seperti Nginx Proxy Manager Streams. Catatan: stream tidak melewati ModSecurity/WAF HTTP.</p>
-      <table><thead><tr><th>Nama</th><th>Listen</th><th>Protocol</th><th>Forward To</th><th>Status</th><th>Aksi</th></tr></thead>
-      <tbody id="streams-tbl"><tr><td colspan="6" style="color:var(--mut)">Memuat…</td></tr></tbody></table>
+      <h3>🔀 Stream <button class="save ts-s14" data-ts-click="openStreamForm">➕ Tambah Stream</button></h3>
+      <p class="ts-s10">TCP/UDP forwarding seperti Nginx Proxy Manager Streams. Catatan: stream tidak melewati ModSecurity/WAF HTTP.</p>
+      <table><thead><tr><th>Nama</th><th>Listen</th><th>Protokol</th><th>Teruskan Ke</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="streams-tbl"><tr><td colspan="6" class="ts-s7">Memuat…</td></tr></tbody></table>
       <div class="msg" id="streams-msg"></div>
     </div>
-    <div class="panel" id="stream-form" style="margin-top:16px;display:none">
+    <div class="panel ts-s36" id="stream-form">
       <h3 id="stream-form-title">➕ Tambah Stream</h3>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div class="ts-s16">
         <div><label>Nama</label><input id="s-name" placeholder="mysql-prod"/></div>
         <div><label>Listen Port</label><input id="s-listen" type="number" min="1" max="65535" placeholder="3306"/></div>
-        <div><label>Protocol</label><select id="s-proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
-        <div><label>Upstream Host</label><input id="s-uphost" placeholder="10.1.1.10 atau container-name"/></div>
+        <div><label>Protokol</label><select id="s-proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
+        <div><label>Upstream Host</label><input id="s-uphost" placeholder="10.1.1.10 atau nama container"/></div>
         <div><label>Upstream Port</label><input id="s-upport" type="number" min="1" max="65535" placeholder="3306"/></div>
         <div><label>Aktif</label><select id="s-enabled"><option value="true">Aktif</option><option value="false">Nonaktif</option></select></div>
       </div>
-      <div style="margin-top:14px">
-        <button class="save" onclick="saveStream()">💾 Simpan &amp; Reload Streams</button>
-        <button class="save" style="background:var(--lav);color:var(--navy)" onclick="closeStreamForm()">Batal</button>
+      <div class="ts-s21">
+        <button class="save" data-ts-click="saveStream">💾 Simpan &amp; Reload Streams</button>
+        <button class="save ts-s18" data-ts-click="closeStreamForm">Batal</button>
       </div>
       <div class="msg" id="stream-msg"></div>
     </div>
@@ -357,26 +567,26 @@ button.save:hover{background:#34489a}
   <div class="page" id="p-ai">
     <div class="panel">
       <h3>🤖 Integrasi Platform AI</h3>
-      <p style="color:var(--mut);font-size:13px">Sambungkan LLM untuk Log Intelligence — analisis otomatis log serangan. Pilih provider, isi kredensial, uji koneksi.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-        <div><label>Provider AI</label><select id="ai-provider" onchange="onProviderChange()"></select></div>
+      <p class="ts-s10">Sambungkan LLM untuk Log Intelligence — analisis otomatis log serangan. Pilih provider, isi kredensial, uji koneksi.</p>
+      <div class="ts-s16">
+        <div><label>Provider AI</label><select id="ai-provider" data-ts-change="onProviderChange"></select></div>
         <div><label>Model</label><input id="ai-model" placeholder="mis. gemini-2.0-flash"/></div>
         <div id="ai-key-wrap"><label>API Key</label><input id="ai-key" type="password" placeholder="tempel API key (kosongkan = tak berubah)"/></div>
         <div id="ai-endpoint-wrap"><label>Endpoint (untuk Ollama/Custom)</label><input id="ai-endpoint" placeholder="http://host:11434"/></div>
       </div>
-      <label style="margin-top:10px"><input type="checkbox" id="ai-enabled" style="width:auto"> Aktifkan Log Intelligence</label>
-      <div style="margin-top:14px">
-        <button class="save" onclick="testAI()">🔌 Uji Koneksi</button>
-        <button class="save" onclick="saveAI()">💾 Simpan Konfigurasi</button>
+      <label class="ts-s19"><input type="checkbox" id="ai-enabled" class="ts-s17"> Aktifkan Log Intelligence</label>
+      <div class="ts-s21">
+        <button class="save" data-ts-click="testAI">🔌 Uji Koneksi</button>
+        <button class="save" data-ts-click="saveAI">💾 Simpan Konfigurasi</button>
       </div>
       <div class="msg" id="ai-msg"></div>
     </div>
-    <div class="panel" style="margin-top:16px">
+    <div class="panel ts-s13">
       <h3>🔔 n8n Automation (Alert Rules)</h3>
-      <p style="color:var(--mut);font-size:13px">Webhook n8n untuk memicu alert (mis. ke OpenClaw) saat anomali/serangan.</p>
+      <p class="ts-s10">Webhook n8n untuk memicu alert (mis. ke OpenClaw) saat anomali/serangan.</p>
       <label>n8n Webhook URL</label>
       <input id="n8n-webhook" placeholder="https://n8n.teelee.my.id/webhook/turboshield"/>
-      <button class="save" onclick="saveAI()">💾 Simpan</button>
+      <button class="save" data-ts-click="saveAI">💾 Simpan</button>
       <div class="msg" id="n8n-msg"></div>
     </div>
   </div>
@@ -385,523 +595,60 @@ button.save:hover{background:#34489a}
   <div class="page" id="p-integ">
     <div class="panel">
       <h3>📡 LibreNMS Monitoring</h3>
-      <p style="color:var(--mut);font-size:13px">Tarik metrik perangkat jaringan dari LibreNMS via API.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <p class="ts-s10">Tarik metrik perangkat jaringan dari LibreNMS via API.</p>
+      <div class="ts-s16">
         <div><label>URL LibreNMS</label><input id="ln-url" placeholder="https://librenms.teelee.my.id"/></div>
         <div><label>X-Auth-Token</label><input id="ln-token" type="password" placeholder="token API (kosongkan = tak berubah)"/></div>
       </div>
-      <div style="margin-top:14px">
-        <button class="save" onclick="testLN()">🔌 Uji Koneksi</button>
-        <button class="save" onclick="saveLN()">💾 Simpan</button>
+      <div class="ts-s21">
+        <button class="save" data-ts-click="testLN">🔌 Uji Koneksi</button>
+        <button class="save" data-ts-click="saveLN">💾 Simpan</button>
       </div>
       <div class="msg" id="ln-msg"></div>
     </div>
 
-    <div class="panel" style="margin-top:16px">
+    <div class="panel ts-s13">
       <h3>🤖 Telegram Bot (Notifikasi &amp; Alert)</h3>
-      <p style="color:var(--mut);font-size:13px">Bot untuk kirim alert serangan &amp; password admin. Buat bot via <b>@BotFather</b>, ambil token. Chat ID bisa dari <b>@userinfobot</b>.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <p class="ts-s10">Bot untuk kirim alert serangan &amp; password admin. Buat bot via <b>@BotFather</b>, ambil token. Chat ID bisa dari <b>@userinfobot</b>.</p>
+      <div class="ts-s16">
         <div><label>Bot Token</label><input id="tg-token" type="password" placeholder="123456:ABC-... (kosongkan = tak berubah)"/></div>
         <div><label>Chat ID (tujuan notifikasi)</label><input id="tg-chat" placeholder="mis. 8138695"/></div>
       </div>
-      <label style="margin-top:10px"><input type="checkbox" id="tg-notify" checked style="width:auto"> Kirim password admin ke Telegram saat setup</label>
-      <div style="margin-top:14px">
-        <button class="save" onclick="testTG()">🔌 Uji Koneksi (kirim pesan tes)</button>
-        <button class="save" onclick="saveTG()">💾 Simpan</button>
+      <label class="ts-s19"><input type="checkbox" id="tg-notify" checked class="ts-s17"> Kirim password admin ke Telegram saat setup</label>
+      <label class="ts-s19"><input type="checkbox" id="tg-notify-attacks" checked class="ts-s17"> Kirim alert serangan ke Telegram</label>
+      <div class="ts-s16">
+        <div><label>Ambang alert (serangan per IP, default 5)</label><input id="tg-threshold" type="number" min="1" max="100" value="5"/></div>
+        <div><label>Cooldown alert (menit, default 15)</label><input id="tg-cooldown" type="number" min="1" max="1440" value="15"/></div>
+      </div>
+      <p class="ts-s46">RCE / SQLi di-alert lebih cepat (≥2x dalam 10 menit), kategori lain ikut ambang di atas. Satu IP+kategori tidak di-alert ulang selama cooldown.</p>
+      <div class="ts-s21">
+        <button class="save" data-ts-click="testTG">🔌 Uji Koneksi (kirim pesan tes)</button>
+        <button class="save" data-ts-click="saveTG">💾 Simpan</button>
       </div>
       <div class="msg" id="tg-msg"></div>
     </div>
 
-    <div class="panel" style="margin-top:16px">
+    <div class="panel ts-s13">
+      <h3>🔐 Keamanan Akun Admin</h3>
+      <p class="ts-s10">Ganti password admin (minimal 12 karakter). Sesi login lain akan dicabut. Lupa password? Reset dari host: <code>docker exec -it ts-dashboard /app/bin/turboshield-dashboard reset-admin</code></p>
+      <div class="ts-s16">
+        <div><label>Password saat ini</label><input id="pw-current" type="password" autocomplete="current-password"/></div>
+        <div><label>Password baru</label><input id="pw-new" type="password" autocomplete="new-password"/></div>
+      </div>
+      <div class="ts-s21"><button class="save" data-ts-click="changePassword">🔑 Ganti Password</button></div>
+      <div class="msg" id="pw-msg"></div>
+    </div>
+
+    <div class="panel ts-s13">
       <h3>🔗 Wazuh SIEM</h3>
       <div class="soon">🚧 Integrasi Wazuh (korelasi event SIEM) menyusul — beri tahu endpoint & kredensialnya.</div>
     </div>
   </div>
 </div>
 
-<script>
-let chartCat=null;
-const nav=document.getElementById('nav');
-const titles={dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'};
-nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
-  document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active');
-  const p=a.dataset.p;document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
-  document.getElementById('p-'+p).classList.add('active');document.getElementById('ptitle').textContent=titles[p];
-  if(p==='waf')loadWaf();if(p==='engines')loadEngines();if(p==='threats')loadThreats();if(p==='proxy')loadHosts();if(p==='streams')loadStreams();if(p==='ai')loadAI();if(p==='integ')loadIntegrations();if(p==='ratelimit')loadRateLimits();if(p==='botprotect')loadBotProtect();
-});
-function badge(c){const m={sqli:'SQL Injection',xss:'XSS',rce:'RCE',lfi:'LFI/Traversal',anomaly:'Anomaly'};
-  const cls=['sqli','xss','rce','lfi','anomaly'].includes(c)?c:'def';return `<span class="badge ${cls}">${m[c]||c}</span>`;}
-
-async function loadOverview(){
-  try{
-    const r=await fetch('/api/overview');if(r.status===401){location.href='/';return;}
-    const j=await r.json();
-    document.getElementById('admin-email').textContent=j.admin_email;
-    const h=j.health;
-    document.getElementById('s-cpu').textContent=h.cpu_percent+'%';
-    document.getElementById('b-cpu').style.width=h.cpu_percent+'%';
-    document.getElementById('s-mem').textContent=h.mem_percent+'%';
-    document.getElementById('s-mem-sub').textContent=h.mem_used_gb+' / '+h.mem_total_gb+' GB';
-    document.getElementById('s-disk').textContent=h.disk_percent+'%';
-    document.getElementById('s-disk-sub').textContent=h.disk_free_gb+' GB bebas';
-    document.getElementById('s-threat').textContent=j.threat_total;
-    // health table
-    const ht=document.getElementById('health-tbl');
-    ht.innerHTML=`
-      <tr><td>🖥️ CPU</td><td class="mono">${h.cpu_percent}%</td></tr>
-      <tr><td>🧠 Memori</td><td class="mono">${h.mem_used_gb} / ${h.mem_total_gb} GB (${h.mem_percent}%)</td></tr>
-      <tr><td>💾 Disk</td><td class="mono">${h.disk_free_gb} / ${h.disk_total_gb} GB bebas</td></tr>
-      <tr><td>🌡️ Suhu CPU</td><td class="mono">${h.temp_c!==null?h.temp_c+' °C':'N/A (VPS)'}</td></tr>
-      <tr><td>🛡️ WAF</td><td class="mono">${j.waf.state} / ${j.waf.health}</td></tr>
-      <tr><td>⏱️ Boot</td><td class="mono">${h.boot}</td></tr>`;
-    // recent
-    const rt=document.getElementById('recent-tbl');
-    if(!j.recent.length){rt.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';}
-    else{rt.innerHTML=j.recent.map(t=>`<tr><td class="mono">${(t.time||'').slice(0,25)}</td><td class="mono">${t.ip}</td><td>${t.method}</td><td class="mono">${t.uri}</td><td>${t.categories.map(badge).join(' ')}</td><td class="mono">${t.status}</td></tr>`).join('');}
-    // chart
-    const cats=j.threat_by_cat||{};const labels=Object.keys(cats),data=Object.values(cats);
-    const canvas=document.getElementById('chart-cat');
-    const empty=document.getElementById('chart-cat-empty');
-    if(empty) empty.style.display = labels.length ? 'none' : 'flex';
-    if(chartCat){try{chartCat.destroy();}catch(_e){} chartCat=null;}
-    if(typeof Chart === 'undefined'){
-      if(empty) empty.textContent='Chart library gagal dimuat';
-    } else if(labels.length){
-      chartCat=new Chart(canvas,{type:'doughnut',
-        data:{labels:labels,datasets:[{data:data,
-          backgroundColor:['#4058B0','#6f83d6','#1A2138','#8ea1e8','#c77f2e','#57b877','#b9c4e8']}]},
-        options:{plugins:{legend:{position:'bottom',labels:{color:getComputedStyle(document.body).getPropertyValue('--mut')||'#6b7394'}}}}});
-    }
-  }catch(e){console.error(e);}
-}
-async function loadWaf(){
-  const r=await fetch('/api/waf');const j=await r.json();
-  document.getElementById('thr').value=j.anomaly_threshold;
-  setPill(j.engine_mode);setToggle(j.engine_mode);
-  const cr=await fetch('/api/custom-rules');const cj=await cr.json();
-  document.getElementById('custom').value=cj.content||'';
-}
-let curMode='On';
-function setToggle(m){curMode=m;document.querySelectorAll('#mode-toggle .opt').forEach(o=>o.classList.toggle('on',o.dataset.m===m));}
-function setPill(m){const p=document.getElementById('waf-pill');p.textContent=m;p.className='pill'+(m==='Off'?' off':m==='DetectionOnly'?' det':'');}
-document.getElementById('mode-toggle').addEventListener('click',e=>{const o=e.target.closest('.opt');if(o)setToggle(o.dataset.m);});
-async function saveWaf(){
-  const b=new URLSearchParams({engine_mode:curMode,anomaly_threshold:document.getElementById('thr').value});
-  const m=document.getElementById('waf-msg');
-  try{const r=await fetch('/api/waf',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(j.status==='ok'){m.className='msg ok';m.textContent='✅ Tersimpan & WAF di-reload. Mode: '+j.engine_mode+', threshold: '+j.anomaly_threshold;setPill(j.engine_mode);}
-    else{m.className='msg err';m.textContent='⚠️ Tersimpan tapi reload gagal: '+j.reload_msg;}
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-async function saveCustom(){
-  const b=new URLSearchParams({content:document.getElementById('custom').value});
-  const m=document.getElementById('custom-msg');
-  try{const r=await fetch('/api/custom-rules',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(j.status==='ok'){m.className='msg ok';m.textContent='✅ Custom rules tersimpan & WAF di-reload.';}
-    else{m.className='msg err';m.textContent='⚠️ Tersimpan tapi reload gagal: '+j.reload_msg;}
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-async function loadThreats(){
-  const r=await fetch('/api/threats');const j=await r.json();const t=document.getElementById('threats-tbl');
-  if(!j.threats.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada serangan tercatat. 🎉</td></tr>';return;}
-  t.innerHTML=j.threats.map(x=>`<tr><td class="mono">${(x.time||'').slice(0,25)}</td><td class="mono">${x.ip}</td><td>${x.method}</td><td class="mono">${x.uri}</td><td>${x.categories.map(badge).join(' ')}</td><td class="mono" style="font-size:11px">${(x.messages||[]).join('; ').slice(0,80)}</td></tr>`).join('');
-}
-async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/';}
-
-
-
-// ============ SECURITY ENGINES ============
-async function loadEngines(){
- const r=await fetch('/api/security-engines'); const j=await r.json(); const c=j.config||{}, st=j.status||{};
- document.getElementById('eng-coraza').textContent=JSON.stringify(st.coraza||{});
- document.getElementById('eng-crowdsec').textContent=JSON.stringify(st.crowdsec||{},null,2);
- document.getElementById('eng-crowdsec-enabled').checked=!!(c.crowdsec&&c.crowdsec.enabled);
- document.getElementById('eng-crowdsec-mode').value=(c.crowdsec&&c.crowdsec.mode)||'detect';
-}
-async function saveEngines(){
- const b=new URLSearchParams({crowdsec_enabled:document.getElementById('eng-crowdsec-enabled').checked,crowdsec_mode:document.getElementById('eng-crowdsec-mode').value});
- const m=document.getElementById('eng-msg');
- try{const r=await fetch('/api/security-engines',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent=(r.ok?'✅ ':'⚠️ ')+(j.note||j.detail||'saved'); loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
-}
-async function refreshCrowdsec(){
- const r=await fetch('/api/security-engines'); const j=await r.json(); const st=j.status&&j.status.crowdsec||{}; document.getElementById('eng-crowdsec').textContent=JSON.stringify(st,null,2); }
-async function reloadCrowdsec(){
- const m=document.getElementById('eng-msg');
- try{const r=await fetch('/api/security-engines/crowdsec/reload',{method:'POST'}); const j=await r.json(); m.className='msg '+(r.ok?'ok':'err'); m.textContent='✅ CrowdSec reload done'; await loadEngines();}catch(e){m.className='msg err';m.textContent=e.message;}
-}
-
-
-// ============ PROXY MANAGER ============
-let AI_PROVIDERS={}; let editingDomain=null; let HOSTS=[];
-async function loadHosts(){
-  const r=await fetch('/api/proxy-hosts');const j=await r.json();
-  AI_PROVIDERS=j.ai_providers||{};
-  HOSTS=j.hosts||[];
-  const t=document.getElementById('hosts-tbl');
-  if(!HOSTS.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada proxy host. Klik "Tambah Host".</td></tr>';return;}
-  t.innerHTML=HOSTS.map((h,idx)=>{
-    const ssl=h.ssl&&h.ssl.enabled;
-    const wm=h.waf_mode||'On';
-    const us=h.upstream_status||{ok:true,message:''};
-    const wafBadge=wm==='Off'?'<span class="pill off">🔴 off</span>':wm==='DetectionOnly'?'<span class="pill det">🟡 detect</span>':'<span class="pill">🟢 on</span>';
-    const upstreamText=`${h.scheme}://${h.upstream}`+(us.ok?'':'<br><span style="color:#c0392b;font-size:12px">⚠️ '+us.message+'</span>');
-    return `<tr>
-      <td class="mono">${h.domain}</td>
-      <td class="mono">${upstreamText}</td>
-      <td>${wafBadge}</td>
-      <td>${ssl?'<span class="pill">🔒 aktif</span>':'<span class="pill off">tidak</span>'}</td>
-      <td>${h.websocket?'✓':'–'}</td>
-      <td>
-        <button class="save" style="padding:4px 10px;margin:0" onclick="editHost(${idx})">✏️</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:var(--blue);color:#fff" onclick="openSSL('${h.domain}')">🔒 SSL</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delHost('${h.domain}')">🗑️</button>
-      </td></tr>`;
-  }).join('');
-}
-function openHostForm(){editingDomain=null;document.getElementById('host-form-title').textContent='➕ Tambah Proxy Host';
-  ['f-domain','f-upstream','f-custom'].forEach(i=>document.getElementById(i).value='');
-  document.getElementById('f-domain').disabled=false;
-  document.getElementById('f-scheme').value='http';document.getElementById('f-waf').value='Off';
-  document.getElementById('f-ws').checked=true;document.getElementById('f-exploit').checked=true;document.getElementById('f-forcessl').checked=false;
-  document.getElementById('host-form').style.display='block';document.getElementById('host-msg').className='msg';}
-function closeHostForm(){document.getElementById('host-form').style.display='none';}
-function editHost(idx){const h=HOSTS[idx];if(!h)return;editingDomain=h.domain;
-  document.getElementById('host-form-title').textContent='✏️ Edit: '+h.domain;
-  document.getElementById('f-domain').value=h.domain;document.getElementById('f-domain').disabled=true;
-  document.getElementById('f-upstream').value=h.upstream;document.getElementById('f-scheme').value=h.scheme||'http';
-  document.getElementById('f-waf').value=h.waf_mode||'On';
-  document.getElementById('f-ws').checked=!!h.websocket;document.getElementById('f-exploit').checked=!!h.block_exploits;
-  document.getElementById('f-forcessl').checked=!!(h.ssl&&h.ssl.force);
-  document.getElementById('f-custom').value=h.custom_config||'';
-  document.getElementById('host-form').style.display='block';document.getElementById('host-msg').className='msg';}
-async function saveHost(){
-  const b=new URLSearchParams({domain:document.getElementById('f-domain').value,upstream:document.getElementById('f-upstream').value,
-    scheme:document.getElementById('f-scheme').value,websocket:document.getElementById('f-ws').checked,
-    block_exploits:document.getElementById('f-exploit').checked,force_ssl:document.getElementById('f-forcessl').checked,
-    waf_mode:document.getElementById('f-waf').value,
-    custom_config:document.getElementById('f-custom').value});
-  const m=document.getElementById('host-msg');
-  try{const r=await fetch('/api/proxy-hosts',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.textContent='✅ Host tersimpan & WAF di-reload.';loadHosts();setTimeout(closeHostForm,900);
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-async function delHost(domain){if(!confirm('Hapus host '+domain+'?'))return;
-  await fetch('/api/proxy-hosts/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({domain})});
-  loadHosts();}
-function openSSL(domain){document.getElementById('ssl-domain').textContent=domain;
-  document.getElementById('ssl-panel').dataset.domain=domain;
-  document.getElementById('ssl-panel').style.display='block';document.getElementById('ssl-msg').className='msg';
-  document.getElementById('ssl-panel').scrollIntoView({behavior:'smooth'});}
-async function reqLE(){const domain=document.getElementById('ssl-panel').dataset.domain;const m=document.getElementById('ssl-msg');
-  m.className='msg';m.style.display='block';m.textContent='⏳ Meminta sertifikat Lets Encrypt… (bisa 10-30 detik)';
-  const b=new URLSearchParams({domain,le_email:document.getElementById('le-email').value});
-  try{const r=await fetch('/api/proxy-hosts/ssl-letsencrypt',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-async function uploadCert(){const domain=document.getElementById('ssl-panel').dataset.domain;const m=document.getElementById('ssl-msg');
-  const b=new URLSearchParams({domain,cert_pem:document.getElementById('up-cert').value,key_pem:document.getElementById('up-key').value});
-  try{const r=await fetch('/api/proxy-hosts/ssl-upload',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.textContent='✅ '+j.message+(j.cert_info?'\\n'+j.cert_info:'');loadHosts();
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-
-
-
-// ============ STREAMS ============
-let STREAMS=[]; let editingStream=null;
-async function loadStreams(){
-  const r=await fetch('/api/streams'); const j=await r.json(); STREAMS=j.streams||[];
-  const t=document.getElementById('streams-tbl');
-  if(!STREAMS.length){t.innerHTML='<tr><td colspan="6" style="color:var(--mut)">Belum ada stream. Klik "Tambah Stream".</td></tr>';return;}
-  t.innerHTML=STREAMS.map((s,idx)=>`<tr><td class="mono">${s.name}</td><td class="mono">:${s.listen_port}</td><td>${(s.protocol||'tcp').toUpperCase()}</td><td class="mono">${s.upstream_host}:${s.upstream_port}</td><td>${s.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td><td><button class="save" style="padding:4px 10px;margin:0" onclick="editStream(${idx})">✏️</button> <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delStream('${s.name}')">🗑️</button></td></tr>`).join('');
-}
-function openStreamForm(){editingStream=null;document.getElementById('stream-form-title').textContent='➕ Tambah Stream';['s-name','s-listen','s-uphost','s-upport'].forEach(i=>document.getElementById(i).value='');document.getElementById('s-name').disabled=false;document.getElementById('s-proto').value='tcp';document.getElementById('s-enabled').value='true';document.getElementById('stream-form').style.display='block';document.getElementById('stream-msg').className='msg';}
-function closeStreamForm(){document.getElementById('stream-form').style.display='none';}
-function editStream(idx){const s=STREAMS[idx]; if(!s)return; editingStream=s.name;document.getElementById('stream-form-title').textContent='✏️ Edit: '+s.name;document.getElementById('s-name').value=s.name;document.getElementById('s-name').disabled=true;document.getElementById('s-listen').value=s.listen_port;document.getElementById('s-proto').value=s.protocol||'tcp';document.getElementById('s-uphost').value=s.upstream_host;document.getElementById('s-upport').value=s.upstream_port;document.getElementById('s-enabled').value=String(s.enabled!==false);document.getElementById('stream-form').style.display='block';document.getElementById('stream-msg').className='msg';}
-async function saveStream(){const m=document.getElementById('stream-msg');const b=new URLSearchParams({name:document.getElementById('s-name').value,listen_port:document.getElementById('s-listen').value,protocol:document.getElementById('s-proto').value,upstream_host:document.getElementById('s-uphost').value,upstream_port:document.getElementById('s-upport').value,enabled:document.getElementById('s-enabled').value});try{const r=await fetch('/api/streams',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});const j=await r.json();if(!r.ok){m.className='msg err';m.textContent='⚠️ '+(j.detail||'Gagal');return;}m.className='msg ok';m.textContent='✅ Stream tersimpan & service stream reload.';loadStreams();setTimeout(closeStreamForm,900);}catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
-async function delStream(name){if(!confirm('Hapus stream '+name+'?'))return;await fetch('/api/streams/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({name})});loadStreams();}
-
-// ============ AI INTEGRATION ============
-async function loadAI(){
-  const r=await fetch('/api/ai-config');const j=await r.json();
-  const sel=document.getElementById('ai-provider');
-  sel.innerHTML=Object.entries(j.providers).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
-  const c=j.config||{};const llm=c.llm||{};
-  if(llm.provider)sel.value=llm.provider;
-  document.getElementById('ai-model').value=llm.model||'';
-  document.getElementById('ai-key').value='';
-  document.getElementById('ai-key').placeholder=llm.api_key?('tersimpan: '+llm.api_key+' (kosongkan = tak berubah)'):'tempel API key';
-  document.getElementById('ai-endpoint').value=llm.endpoint||'';
-  document.getElementById('ai-enabled').checked=!!llm.enabled;
-  document.getElementById('n8n-webhook').value=(c.n8n||{}).webhook||'';
-  onProviderChange();
-}
-function onProviderChange(){const p=document.getElementById('ai-provider').value;const meta=AI_PROVIDERS[p]||{};
-  const needs=meta.needs||[];
-  document.getElementById('ai-key-wrap').style.display=needs.includes('api_key')?'block':'none';
-  document.getElementById('ai-endpoint-wrap').style.display=needs.includes('endpoint')?'block':'none';
-  if(meta.default_model&&!document.getElementById('ai-model').value)document.getElementById('ai-model').placeholder='mis. '+meta.default_model;
-}
-async function testAI(){const m=document.getElementById('ai-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji koneksi…';
-  const b=new URLSearchParams({provider:document.getElementById('ai-provider').value,api_key:document.getElementById('ai-key').value,
-    model:document.getElementById('ai-model').value,endpoint:document.getElementById('ai-endpoint').value});
-  try{const r=await fetch('/api/ai-config/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}
-}
-async function saveAI(){const m=document.getElementById('ai-msg');
-  const b=new URLSearchParams({provider:document.getElementById('ai-provider').value,api_key:document.getElementById('ai-key').value,
-    model:document.getElementById('ai-model').value,endpoint:document.getElementById('ai-endpoint').value,
-    n8n_webhook:document.getElementById('n8n-webhook').value,enabled:document.getElementById('ai-enabled').checked});
-  try{const r=await fetch('/api/ai-config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Konfigurasi AI tersimpan.';
-    document.getElementById('n8n-msg').className='msg ok';document.getElementById('n8n-msg').textContent='✅ Tersimpan.';loadAI();
-  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
-}
-
-// ============ LibreNMS ============
-async function loadIntegrations(){
-  const r=await fetch('/api/ai-config');const j=await r.json();const c=j.config||{};
-  const ln=c.librenms||{};document.getElementById('ln-url').value=ln.url||'';
-  document.getElementById('ln-token').placeholder=ln.token?('tersimpan: '+ln.token):'token API (kosongkan = tak berubah)';
-  const tg=c.telegram||{};document.getElementById('tg-chat').value=tg.chat_id||'';
-  document.getElementById('tg-token').placeholder=tg.token?('tersimpan: '+tg.token):'token bot (kosongkan = tak berubah)';
-  document.getElementById('tg-notify').checked=tg.notify_setup!==false;
-}
-
-// ============ RATE LIMITING ============
-let RL_RULES=[]; let RL_HOSTS=[]; let editingRlId=null;
-const SCOPE_LABEL={ip:'Per-IP',header:'Per-Header',cookie:'Per-Cookie',apikey:'Per-API-Key'};
-async function loadRateLimits(){
-  const r=await fetch('/api/rate-limits');const j=await r.json();
-  RL_RULES=j.rules||[];RL_HOSTS=j.hosts||[];
-  const sel=document.getElementById('rl-host');
-  sel.innerHTML=RL_HOSTS.length?RL_HOSTS.map(h=>`<option value="${h}">${h}</option>`).join(''):'<option value="">(belum ada proxy host)</option>';
-  const t=document.getElementById('rl-tbl');
-  if(!RL_RULES.length){t.innerHTML='<tr><td colspan="7" style="color:var(--mut)">Belum ada rate-limit rule.</td></tr>';return;}
-  t.innerHTML=RL_RULES.map((r,idx)=>{
-    const keyInfo=r.scope!=='ip'?` (${r.key_name})`:'';
-    return `<tr>
-      <td class="mono">${r.host}</td>
-      <td class="mono">${r.path_prefix}</td>
-      <td>${SCOPE_LABEL[r.scope]||r.scope}${keyInfo}</td>
-      <td class="mono">${r.rate}/${r.unit==='m'?'menit':'detik'}</td>
-      <td>${r.burst}</td>
-      <td>${r.enabled?'<span class="pill">aktif</span>':'<span class="pill off">nonaktif</span>'}</td>
-      <td>
-        <button class="save" style="padding:4px 10px;margin:0" onclick="editRl(${idx})">✏️</button>
-        <button class="save" style="padding:4px 10px;margin:0;background:#fde8e8;color:#c0392b" onclick="delRl('${r.id}')">🗑️</button>
-      </td></tr>`;
-  }).join('');
-}
-function rlScopeChanged(){
-  const s=document.getElementById('rl-scope').value;
-  const wrap=document.getElementById('rl-keyname-wrap');
-  const lbl=document.getElementById('rl-keyname-lbl');
-  const srcWrap=document.getElementById('rl-keysrc-wrap');
-  wrap.style.display=s==='ip'?'none':'block';
-  srcWrap.style.display=s==='apikey'?'block':'none';
-  lbl.textContent=s==='header'?'Nama Header (contoh: X-Client-Id)':s==='cookie'?'Nama Cookie (contoh: session_id)':s==='apikey'?'Nama Header/Param API-Key (contoh: X-API-Key)':'Nama';
-}
-function openRlForm(){editingRlId=null;document.getElementById('rl-form-title').textContent='➕ Tambah Rate-Limit Rule';
-  document.getElementById('rl-path').value='/';document.getElementById('rl-scope').value='ip';
-  document.getElementById('rl-keyname').value='';document.getElementById('rl-keysrc').value='header';
-  document.getElementById('rl-rate').value=5;document.getElementById('rl-unit').value='m';document.getElementById('rl-burst').value=0;
-  document.getElementById('rl-nodelay').checked=true;rlScopeChanged();
-  document.getElementById('rl-form').style.display='block';document.getElementById('rl-msg').className='msg';}
-function closeRlForm(){document.getElementById('rl-form').style.display='none';}
-function editRl(idx){const r=RL_RULES[idx];if(!r)return;editingRlId=r.id;
-  document.getElementById('rl-form-title').textContent='✏️ Edit Rule: '+r.host+r.path_prefix;
-  document.getElementById('rl-host').value=r.host;document.getElementById('rl-path').value=r.path_prefix;
-  document.getElementById('rl-scope').value=r.scope;document.getElementById('rl-keyname').value=r.key_name||'';
-  document.getElementById('rl-keysrc').value=r.key_source||'header';
-  document.getElementById('rl-rate').value=r.rate;document.getElementById('rl-unit').value=r.unit;
-  document.getElementById('rl-burst').value=r.burst;document.getElementById('rl-nodelay').checked=!!r.nodelay;
-  rlScopeChanged();
-  document.getElementById('rl-form').style.display='block';document.getElementById('rl-msg').className='msg';}
-async function saveRl(){
-  const b=new URLSearchParams({rule_id:editingRlId||'',host:document.getElementById('rl-host').value,
-    path_prefix:document.getElementById('rl-path').value,scope:document.getElementById('rl-scope').value,
-    key_name:document.getElementById('rl-keyname').value,key_source:document.getElementById('rl-keysrc').value,
-    rate:document.getElementById('rl-rate').value,unit:document.getElementById('rl-unit').value,
-    burst:document.getElementById('rl-burst').value||0,
-    nodelay:document.getElementById('rl-nodelay').checked,enabled:true});
-  const m=document.getElementById('rl-msg');
-  try{const r=await fetch('/api/rate-limits',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.style.display='block';m.textContent='✅ Rule tersimpan & WAF di-reload.';loadRateLimits();setTimeout(closeRlForm,900);
-  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
-}
-async function delRl(id){if(!confirm('Hapus rate-limit rule ini?'))return;
-  const b=new URLSearchParams({rule_id:id});
-  await fetch('/api/rate-limits/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-  loadRateLimits();
-}
-
-// ============ BOT PROTECTION ============
-async function loadBotProtect(){
-  const r=await fetch('/api/bot-protection');const cfg=await r.json();
-  document.querySelectorAll('#bot-mode-toggle .opt').forEach(o=>o.classList.toggle('on',o.dataset.m===cfg.challenge_mode));
-  const pill=document.getElementById('bot-mode-pill');
-  pill.textContent=cfg.challenge_mode==='block'?'🚫 Block':'📝 Log Only';
-  pill.className='pill'+(cfg.challenge_mode==='block'?' off':'');
-  renderBotSection('allow',cfg.allow);
-  renderBotSection('challenge',cfg.challenge);
-  renderBotSection('block',cfg.block);
-}
-function renderBotSection(section,items){
-  const el=document.getElementById('bot-'+section+'-list');
-  const keys=Object.keys(items);
-  if(!keys.length){el.innerHTML='<p style="color:var(--mut);font-size:13px">Belum ada kategori.</p>';return;}
-  el.innerHTML=keys.map(k=>{
-    const it=items[k];
-    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--lav)">
-      <div><b>${it.label}</b><br><span class="mono" style="font-size:11px;color:var(--mut)">${it.ua.join(', ')}</span></div>
-      <label style="margin:0;display:flex;align-items:center;gap:6px;width:auto">
-        <input type="checkbox" style="width:auto" ${it.enabled?'checked':''} onchange="toggleBot('${section}','${k}',this.checked)"> aktif
-      </label>
-    </div>`;
-  }).join('');
-}
-async function toggleBot(section,key,enabled){
-  const b=new URLSearchParams({section,key,enabled});
-  try{
-    const r=await fetch('/api/bot-protection/toggle',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    if(!r.ok){const j=await r.json();alert('Gagal: '+(j.detail||'error'));}
-    loadBotProtect();
-  }catch(e){alert('Error: '+e.message);}
-}
-document.getElementById('bot-mode-toggle')?.addEventListener('click', async e=>{
-  const opt=e.target.closest('.opt');if(!opt)return;
-  const b=new URLSearchParams({challenge_mode:opt.dataset.m});
-  await fetch('/api/bot-protection/mode',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-  loadBotProtect();
-});
-async function addBotCustom(){
-  const b=new URLSearchParams({section:document.getElementById('bot-c-section').value,
-    key:document.getElementById('bot-c-key').value,label:document.getElementById('bot-c-label').value,
-    ua_list:document.getElementById('bot-c-ua').value});
-  const m=document.getElementById('bot-c-msg');
-  try{const r=await fetch('/api/bot-protection/custom',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){m.className='msg err';m.style.display='block';m.textContent='⚠️ '+(j.detail||'Gagal');return;}
-    m.className='msg ok';m.style.display='block';m.textContent='✅ Kategori ditambahkan & WAF di-reload.';
-    document.getElementById('bot-c-key').value='';document.getElementById('bot-c-label').value='';document.getElementById('bot-c-ua').value='';
-    loadBotProtect();
-  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}
-}
-async function testLN(){const m=document.getElementById('ln-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji…';
-  const b=new URLSearchParams({url:document.getElementById('ln-url').value,token:document.getElementById('ln-token').value});
-  try{const r=await fetch('/api/integration/librenms/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
-async function saveLN(){const m=document.getElementById('ln-msg');
-  const b=new URLSearchParams({url:document.getElementById('ln-url').value,token:document.getElementById('ln-token').value});
-  try{const r=await fetch('/api/integration/librenms',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ LibreNMS tersimpan.';loadIntegrations();
-  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
-
-// ============ Telegram ============
-async function testTG(){const m=document.getElementById('tg-msg');m.className='msg';m.style.display='block';m.textContent='⏳ Menguji & kirim pesan tes…';
-  const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value});
-  try{const r=await fetch('/api/integration/telegram/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();m.className='msg '+(j.status==='ok'?'ok':'err');m.textContent=(j.status==='ok'?'✅ ':'⚠️ ')+j.message;
-  }catch(e){m.className='msg err';m.textContent='Error: '+e.message;}}
-async function saveTG(){const m=document.getElementById('tg-msg');
-  const b=new URLSearchParams({token:document.getElementById('tg-token').value,chat_id:document.getElementById('tg-chat').value,notify_setup:document.getElementById('tg-notify').checked});
-  try{const r=await fetch('/api/integration/telegram',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    await r.json();m.className='msg ok';m.style.display='block';m.textContent='✅ Telegram tersimpan.';loadIntegrations();
-  }catch(e){m.className='msg err';m.style.display='block';m.textContent='Error: '+e.message;}}
-
-// ============ THEME ============
-function toggleTheme(){const dark=document.body.classList.toggle('dark');
-  localStorage.setItem('ts_theme',dark?'dark':'light');
-  document.getElementById('theme-btn').textContent=dark?'☀️':'🌙';}
-(function initTheme(){if(localStorage.getItem('ts_theme')==='dark'){document.body.classList.add('dark');
-  var tb=document.getElementById('theme-btn');if(tb)tb.textContent='☀️';}})();
-
-// ============ i18n (dictionary phrase-based, full coverage) ============
-const NAV={
-  id:{dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrasi & Monitoring'},
-  en:{dash:'Dashboard',waf:'WAF & Security',engines:'Security Engines',threats:'Threat Log',ratelimit:'Rate Limiting',botprotect:'Bot Protection',proxy:'Proxy & Routing',streams:'Streams',ai:'AI & Automation',integ:'Integrations & Monitoring'}
-};
-// Peta terjemahan frasa ID -> EN untuk seluruh teks statis
-const T={
-  'Utama':'Main','Keamanan':'Security','Jaringan':'Network','Kecerdasan':'Intelligence','Keluar':'Logout',
-  '🖥️ CPU':'🖥️ CPU','🧠 Memori':'🧠 Memory','💾 Disk':'💾 Disk','🚨 Ancaman Diblokir':'🚨 Threats Blocked','total di log':'total in log',
-  '📈 Serangan per Kategori':'📈 Attacks by Category','🌡️ System Health':'🌡️ System Health',
-  '🚨 Serangan Terbaru (Live Threat Feed)':'🚨 Recent Attacks (Live Threat Feed)',
-  'Waktu':'Time','Method':'Method','Kategori':'Category','Status':'Status','Pesan Rule':'Rule Message','Memuat…':'Loading…',
-  '🛡️ Engine Mode':'🛡️ Engine Mode','Atur cara kerja WAF terhadap request berbahaya.':'Configure how the WAF handles malicious requests.',
-  '🟢 Blocking':'🟢 Blocking','Blokir serangan (produksi)':'Block attacks (production)','🟡 Detection':'🟡 Detection',
-  'Catat saja, tak blokir':'Log only, no block','🔴 Off':'🔴 Off','WAF nonaktif':'WAF disabled',
-  'Anomaly Scoring Threshold (OWASP CRS) — makin kecil makin ketat':'Anomaly Scoring Threshold (OWASP CRS) — lower = stricter',
-  '💾 Simpan & Reload WAF':'💾 Save & Reload WAF','✏️ Custom Rules':'✏️ Custom Rules',
-  'Aturan khusus (whitelist IP, blokir User-Agent, rate-limit). Format ModSecurity SecLang.':'Custom rules (IP whitelist, block User-Agent, rate-limit). ModSecurity SecLang format.',
-  '💾 Simpan Custom Rules & Reload':'💾 Save Custom Rules & Reload','🚨 Threat Log Lengkap':'🚨 Full Threat Log',
-  '🌐 Proxy Hosts':'🌐 Proxy Hosts','➕ Tambah Host':'➕ Add Host','Upstream':'Upstream','Aksi':'Action',
-  '➕ Tambah Proxy Host':'➕ Add Proxy Host','Domain (contoh: app.teelee.my.id)':'Domain (e.g. app.teelee.my.id)',
-  'Upstream / Backend (host:port)':'Upstream / Backend (host:port)','Scheme ke backend':'Backend scheme',
-  '🛡️ Proteksi WAF (Coraza/ModSecurity)':'🛡️ WAF Protection (Coraza/ModSecurity)',
-  '🟢 On — Blocking (blokir serangan)':'🟢 On — Blocking (block attacks)','🟡 Detection Only (catat saja)':'🟡 Detection Only (log only)',
-  '🔴 Off (tanpa WAF)':'🔴 Off (no WAF)','Opsi':'Options',
-  'Custom Nginx Config (opsional — disisipkan dalam server block)':'Custom Nginx Config (optional — injected into server block)',
-  '💾 Simpan & Reload':'💾 Save & Reload','Batal':'Cancel','🔒 SSL untuk':'🔒 SSL for',
-  '🌐 Let\u0027s Encrypt (otomatis)':'🌐 Let\u0027s Encrypt (automatic)','Domain harus sudah mengarah ke IP server ini.':'Domain must already point to this server IP.',
-  'Email (opsional, utk notifikasi kedaluwarsa)':'Email (optional, for expiry notice)','🔐 Terbitkan Sertifikat':'🔐 Issue Certificate',
-  '📤 Upload Sertifikat Sendiri':'📤 Upload Your Own Certificate','Certificate (fullchain PEM)':'Certificate (fullchain PEM)',
-  'Private Key (PEM)':'Private Key (PEM)','📤 Upload & Aktifkan':'📤 Upload & Enable','Tutup':'Close',
-  '🤖 Integrasi Platform AI':'🤖 AI Platform Integration',
-  'Sambungkan LLM untuk Log Intelligence — analisis otomatis log serangan. Pilih provider, isi kredensial, uji koneksi.':'Connect an LLM for Log Intelligence — automatic attack-log analysis. Pick a provider, enter credentials, test the connection.',
-  'Provider AI':'AI Provider','Model':'Model','API Key':'API Key','Endpoint (untuk Ollama/Custom)':'Endpoint (for Ollama/Custom)',
-  'Aktifkan Log Intelligence':'Enable Log Intelligence','🔌 Uji Koneksi':'🔌 Test Connection','💾 Simpan Konfigurasi':'💾 Save Configuration',
-  '🔔 n8n Automation (Alert Rules)':'🔔 n8n Automation (Alert Rules)',
-  'Webhook n8n untuk memicu alert (mis. ke OpenClaw) saat anomali/serangan.':'n8n webhook to trigger alerts (e.g. to OpenClaw) on anomaly/attack.',
-  'n8n Webhook URL':'n8n Webhook URL','💾 Simpan':'💾 Save',
-  '📡 LibreNMS Monitoring':'📡 LibreNMS Monitoring','Tarik metrik perangkat jaringan dari LibreNMS via API.':'Pull network device metrics from LibreNMS via API.',
-  'URL LibreNMS':'LibreNMS URL','X-Auth-Token':'X-Auth-Token',
-  '🤖 Telegram Bot (Notifikasi & Alert)':'🤖 Telegram Bot (Notifications & Alerts)',
-  'Bot Token':'Bot Token','Chat ID (tujuan notifikasi)':'Chat ID (notification target)',
-  'Kirim password admin ke Telegram saat setup':'Send admin password to Telegram on setup',
-  '🔌 Uji Koneksi (kirim pesan tes)':'🔌 Test Connection (send test message)','🔗 Wazuh SIEM':'🔗 Wazuh SIEM',
-  'Integrasi Wazuh (korelasi event SIEM) menyusul — beri tahu endpoint & kredensialnya.':'Wazuh integration (SIEM event correlation) coming soon — provide the endpoint & credentials.',
-};
-let curLang=localStorage.getItem('ts_lang')||'id';
-let origHTML=null;
-function setLang(l){curLang=l;localStorage.setItem('ts_lang',l);location.reload();}
-function translateNode(root){
-  // translate text of leaf-ish elements & common attributes
-  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null);
-  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
-  nodes.forEach(n=>{const t=n.nodeValue.trim();if(t&&T[t])n.nodeValue=n.nodeValue.replace(t,T[t]);});
-  // placeholders
-  root.querySelectorAll('[placeholder]').forEach(e=>{const p=e.getAttribute('placeholder');if(T[p])e.setAttribute('placeholder',T[p]);});
-}
-function applyLang(){
-  // nav labels + sections
-  document.querySelectorAll('.nav a').forEach(a=>{const p=a.dataset.p;const icon=a.textContent.trim().split(' ')[0];a.innerHTML=icon+' '+NAV[curLang][p];});
-  document.querySelectorAll('.nav .sec').forEach(s=>{const t=s.textContent.trim();
-    const idmap={'Main':'Utama','Security':'Keamanan','Network':'Jaringan','Intelligence':'Kecerdasan'};
-    const base=idmap[t]||t;s.textContent=curLang==='en'?(T[base]||base):base;});
-  // titles
-  Object.keys(NAV[curLang]).forEach(k=>titles[k]=NAV[curLang][k]);
-  const active=document.querySelector('.nav a.active');if(active)document.getElementById('ptitle').textContent=titles[active.dataset.p];
-  // full content translate (EN) or restore (ID)
-  if(curLang==='en'){ document.querySelectorAll('.page, .topbar').forEach(translateNode); }
-  else if(origHTML!==null){ /* reload to restore ID cleanly */ }
-  document.getElementById('lang-sel').value=curLang;
-}
-
-loadOverview();setInterval(loadOverview,10000);applyLang();
-</script>
+<aside class="help-panel" id="help-panel" aria-label="Panduan">
+  <div class="help-head"><b id="help-title">❓ Panduan</b><button class="help-close" data-ts-click="toggleHelp" aria-label="Tutup panduan">✕</button></div>
+  <div class="help-body" id="help-body"></div>
+</aside>
+<script src="/assets/dashboard.js?v=20270102b"></script>
 </body></html>

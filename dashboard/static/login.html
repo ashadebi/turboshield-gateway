@@ -2,26 +2,12 @@
 <html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TurboShield — Login</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/logo-32.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Inter',system-ui,sans-serif;background:linear-gradient(135deg,#1A2138 0%,#4058B0 100%);color:#1A2138;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-.card{background:#F5F6FA;border:1px solid #e1e5f0;border-radius:16px;padding:36px;max-width:400px;width:100%;box-shadow:0 20px 50px rgba(26,33,56,.35)}
-.shield{font-size:46px;text-align:center;display:block;margin-bottom:8px}
-h1{text-align:center;font-size:22px;margin-bottom:4px;font-family:'Poppins',sans-serif;color:#1A2138}
-.sub{text-align:center;color:#6b7394;font-size:13px;margin-bottom:24px}
-label{display:block;font-size:12px;color:#6b7394;margin:16px 0 6px;font-weight:500}
-input{width:100%;background:#fff;border:1px solid #d7dcec;border-radius:8px;color:#1A2138;padding:12px;font-size:14px;font-family:inherit}
-input:focus{outline:none;border-color:#4058B0;box-shadow:0 0 0 3px rgba(64,88,176,.15)}
-button{width:100%;margin-top:24px;background:#4058B0;color:#fff;border:none;border-radius:8px;padding:13px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
-button:hover{background:#34489a}
-.err{color:#d64550;font-size:13px;text-align:center;margin-top:14px;min-height:18px}
-</style></head>
+<link href="/assets/fonts.css" rel="stylesheet">
+<link href="/assets/auth.css?v=20270102" rel="stylesheet"><script src="/assets/csp-helpers.js?v=20270102"></script></head>
 <body>
 <div class="card">
-  <div style="text-align:right;margin-bottom:4px">
-    <select id="lang" onchange="tr(this.value)" style="width:auto;background:#fff;border:1px solid #d7dcec;border-radius:6px;color:#1A2138;padding:5px 8px;font-size:12px">
+  <div class="ts-s1">
+    <select id="lang" data-ts-change="tr" data-ts-arg-value="1">
       <option value="id">🇮🇩 Indonesia</option><option value="en">🇬🇧 English</option>
     </select>
   </div>
@@ -32,27 +18,8 @@ button:hover{background:#34489a}
   <input id="email" type="email" autocomplete="email"/>
   <label id="t-pw">Password</label>
   <input id="password" type="password" autocomplete="current-password"/>
-  <button onclick="doLogin()" id="t-btn">🔐 Masuk</button>
+  <button data-ts-click="doLogin" id="t-btn">🔐 Masuk</button>
   <div class="err" id="err"></div>
 </div>
-<script>
-const TR={'t-sub':{id:'Masuk ke Panel Administrasi',en:'Sign in to Admin Panel'},
-  't-email':{id:'Email',en:'Email'},'t-pw':{id:'Password',en:'Password'},'t-btn':{id:'🔐 Masuk',en:'🔐 Sign In'}};
-function tr(l){localStorage.setItem('ts_lang',l);document.getElementById('lang').value=l;
-  for(const id in TR){const e=document.getElementById(id);if(e)e.textContent=TR[id][l];}}
-tr(localStorage.getItem('ts_lang')||'id');
-async function doLogin(){
-  const email=document.getElementById('email').value.trim();
-  const password=document.getElementById('password').value;
-  const err=document.getElementById('err'); err.textContent='';
-  const b=new URLSearchParams({email,password});
-  try{
-    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});
-    const j=await r.json();
-    if(!r.ok){err.textContent=j.detail||'Login gagal.';return;}
-    location.href='/';
-  }catch(e){err.textContent='Error jaringan: '+e.message;}
-}
-document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
-</script>
+<script src="/assets/login.js?v=20270102"></script>
 </body></html>
