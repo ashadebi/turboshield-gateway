@@ -22,3 +22,10 @@ Catatan audit:
 - dashjs 5.3.0: 0 advisory langsung dikenal saat audit.
 - Logo PNG/SVG ada di host produksi (dashboard-rs/static/assets),
   tidak ikut repo karena push snapshot hanya file UTF-8.
+
+Aset milik sendiri (eksternalisasi CSP, 2 Jan 2027): `dashboard.js`,
+`dashboard.css`, `login.js`, `setup.js`, `auth.css`, `setup.css`,
+`index.js`, `index.css`, `tv.js`, `tv.css`, dan `csp-helpers.js`
+(delegasi event `data-ts-click/change` + gaya dinamis
+`data-ts-style` via CSSOM). Dengan ini CSP dashboard bisa
+`script-src 'self'; style-src 'self'` tanpa `'unsafe-inline'`.

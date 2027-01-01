@@ -30,14 +30,12 @@ use std::sync::{Arc, Mutex};
 use threats::ThreatStore;
 use util::*;
 
-// CSP tanpa CDN eksternal: Chart.js + font Inter self-host di /assets
-// (audit CVE frontend 18 Des 2026). 'unsafe-inline' masih perlu karena
-// JS/CSS dashboard inline; eksternalisasi + nonce adalah P1 terpisah.
-const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
-style-src 'self' 'unsafe-inline'; \
-font-src 'self' data:; img-src 'self' data:; \
-connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; \
-frame-ancestors 'none'";
+// CSP ketat tanpa 'unsafe-inline'/'unsafe-eval' (2 Jan 2027): JS/CSS
+// dieksternalisasi ke /assets, handler inline jadi delegasi
+// csp-helpers.js, gaya dinamis via CSSOM. media-src/worker-src blob:
+// untuk MSE hls.js/dash.js (TV). Nilai sama persis dengan
+// frontend/security-headers.conf.
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Clone, Default)]
 struct WorkerState {
@@ -359,11 +357,9 @@ fn boot_time_str() -> String {
         for line in stat.lines() {
             if let Some(v) = line.strip_prefix("btime ") {
                 if let Ok(ts) = v.trim().parse::<i64>() {
-                    if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
-                        return dt
-                            .with_timezone(&chrono::Local)
-                            .format("%Y-%m-%d %H:%M")
-                            .to_string();
+                    if let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(ts) {
+                        // Container TZ=Asia/Jakarta; tampilkan WIB.
+                        return fmt_wib(dt, "%Y-%m-%d %H:%M");
                     }
                 }
             }
@@ -435,9 +431,7 @@ async fn maybe_alert_threats(state: &AppState) {
                 }
             }
             let count = event["count"].as_i64().unwrap_or(1);
-            let wib_now = chrono::Utc::now()
-                .with_timezone(&wib())
-                .format("%Y-%m-%d %H:%M WIB");
+            let wib_now = fmt_wib(now_utc(), "%Y-%m-%d %H:%M WIB");
             let uri = event["uri"].as_str().unwrap_or("-");
             let uri = uri.split('?').next().unwrap_or("-");
             let text = format!(
@@ -514,7 +508,7 @@ async fn worker_loop(state: AppState) {
                                 let updated = a["feed_updated"]
                                     .as_str()
                                     .and_then(parse_time)
-                                    .map(|dt| dt.timestamp() as f64)
+                                    .map(|dt| dt.unix_timestamp() as f64)
                                     .unwrap_or(0.0);
                                 let interval =
                                     a["refresh_hours"].as_i64().unwrap_or(12).clamp(1, 168)
@@ -1069,10 +1063,7 @@ async fn api_threats_export(
         }
     }
     rows.truncate(5000);
-    let stamp = chrono::Utc::now()
-        .with_timezone(&wib())
-        .format("%Y%m%d-%H%M")
-        .to_string();
+    let stamp = fmt_wib(now_utc(), "%Y%m%d-%H%M");
     if q.format == "json" {
         let body = serde_json::to_string_pretty(&json!({
             "exported_at_wib": stamp, "count": rows.len(), "threats": rows,
@@ -1223,51 +1214,296 @@ async fn api_admin_audit(
 
 // ---------------- Routes: WAF & custom rules ----------------
 
-fn read_managed(state: &AppState) -> (String, i64) {
-    let (mut mode, mut thr) = ("On".to_string(), 5i64);
-    if let Ok(txt) = std::fs::read_to_string(&state.cfg.managed_rule) {
-        for cap in txt.split_whitespace().collect::<Vec<_>>().windows(2) {
-            if cap[0] == "SecRuleEngine" {
-                mode = cap[1].to_string();
-            }
-        }
-        if let Some(pos) = txt.find("inbound_anomaly_score_threshold=") {
-            let rest = &txt[pos + "inbound_anomaly_score_threshold=".len()..];
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(n) = digits.parse() {
-                thr = n;
-            }
-        }
-    }
-    (mode, thr)
+/// Setting engine WAF global (ModSecurity + OWASP CRS) yang bisa
+/// dicustom dari form dashboard. Sumber kebenaran: file managed rules
+/// (REQUEST-902) yang dirender dashboard; nilai yang belum ada di file
+/// = default live CRS/image saat ini, jadi form menampilkan nilai
+/// yang benar-benar berlaku dan deploy tidak mengubah perilaku WAF.
+#[derive(Clone, Debug)]
+struct WafSettings {
+    engine_mode: String,
+    paranoia_level: i64,
+    inbound_threshold: i64,
+    outbound_threshold: i64,
+    request_body_limit: i64,
+    response_body_limit: i64,
+    audit_engine: String,
+    allowed_methods: Vec<String>,
+    allowed_http_versions: Vec<String>,
+    allowed_content_types: Vec<String>,
+    max_num_args: i64,
+    arg_length: i64,
+    total_arg_length: i64,
 }
 
-fn write_managed(state: &AppState, mode: &str, thr: i64) {
-    let content = format!(
+impl Default for WafSettings {
+    fn default() -> Self {
+        // Default live: compose PARANOIA=1 ANOMALY 5/4, modsecurity.conf
+        // image (body 13107200/1048576, audit RelevantOnly), default
+        // CRS 901 untuk allowed_*; batas argumen CRS tidak aktif (0).
+        WafSettings {
+            engine_mode: "On".into(),
+            paranoia_level: 1,
+            inbound_threshold: 5,
+            outbound_threshold: 4,
+            request_body_limit: 13_107_200,
+            response_body_limit: 1_048_576,
+            audit_engine: "RelevantOnly".into(),
+            allowed_methods: ["GET", "HEAD", "POST", "OPTIONS"]
+                .iter().map(|v| v.to_string()).collect(),
+            allowed_http_versions: ["HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"]
+                .iter().map(|v| v.to_string()).collect(),
+            allowed_content_types: [
+                "application/x-www-form-urlencoded",
+                "multipart/form-data",
+                "text/xml",
+                "application/xml",
+                "application/soap+xml",
+                "application/json",
+            ].iter().map(|v| v.to_string()).collect(),
+            max_num_args: 0,
+            arg_length: 0,
+            total_arg_length: 0,
+        }
+    }
+}
+
+fn parse_pipe_list(txt: &str, var: &str) -> Option<Vec<String>> {
+    let pos = txt.find(&format!("tx.{var}="))?;
+    let rest = &txt[pos + var.len() + 4..];
+    let end = rest.find(|c| c == ',' || c == '"' || c == '\'' || c == '\n')?;
+    let items: Vec<String> = rest[..end]
+        .split('|')
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .collect();
+    if items.is_empty() { None } else { Some(items) }
+}
+
+fn parse_setvar_int(txt: &str, var: &str) -> Option<i64> {
+    let pos = txt.find(&format!("tx.{var}="))?;
+    let rest = &txt[pos + var.len() + 4..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+fn parse_directive(txt: &str, name: &str) -> Option<String> {
+    for line in txt.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix(name) {
+            let v = rest.trim().split_whitespace().next()?;
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
+fn read_waf_settings(state: &AppState) -> WafSettings {
+    let mut cfg = WafSettings::default();
+    let Ok(txt) = std::fs::read_to_string(&state.cfg.managed_rule) else {
+        return cfg;
+    };
+    if let Some(v) = parse_directive(&txt, "SecRuleEngine") {
+        cfg.engine_mode = v;
+    }
+    if let Some(v) = parse_directive(&txt, "SecAuditEngine") {
+        cfg.audit_engine = v;
+    }
+    if let Some(v) = parse_directive(&txt, "SecRequestBodyLimit").and_then(|v| v.parse().ok()) {
+        cfg.request_body_limit = v;
+    }
+    if let Some(v) = parse_directive(&txt, "SecResponseBodyLimit").and_then(|v| v.parse().ok()) {
+        cfg.response_body_limit = v;
+    }
+    if let Some(v) = parse_setvar_int(&txt, "blocking_paranoia_level") {
+        cfg.paranoia_level = v;
+    }
+    if let Some(v) = parse_setvar_int(&txt, "inbound_anomaly_score_threshold") {
+        cfg.inbound_threshold = v;
+    }
+    if let Some(v) = parse_setvar_int(&txt, "outbound_anomaly_score_threshold") {
+        cfg.outbound_threshold = v;
+    }
+    if let Some(v) = parse_pipe_list(&txt, "allowed_methods") {
+        cfg.allowed_methods = v;
+    }
+    if let Some(v) = parse_pipe_list(&txt, "allowed_http_versions") {
+        cfg.allowed_http_versions = v;
+    }
+    if let Some(v) = parse_pipe_list(&txt, "allowed_request_content_type") {
+        cfg.allowed_content_types = v;
+    }
+    cfg.max_num_args = parse_setvar_int(&txt, "max_num_args").unwrap_or(0);
+    cfg.arg_length = parse_setvar_int(&txt, "arg_length").unwrap_or(0);
+    cfg.total_arg_length = parse_setvar_int(&txt, "total_arg_length").unwrap_or(0);
+    cfg
+}
+
+/// Validator ketat: tidak ada nilai bebas masuk config. Semua token
+/// dibatasi charset aman SecLang (tanpa quote/koma/backslash/newline).
+fn validate_waf_settings(cfg: &WafSettings) -> Result<(), String> {
+    if !["On", "DetectionOnly", "Off"].contains(&cfg.engine_mode.as_str()) {
+        return Err("engine_mode harus On/DetectionOnly/Off.".into());
+    }
+    if !["On", "RelevantOnly", "Off"].contains(&cfg.audit_engine.as_str()) {
+        return Err("audit_engine harus On/RelevantOnly/Off.".into());
+    }
+    if !(1..=4).contains(&cfg.paranoia_level) {
+        return Err("paranoia_level harus 1-4.".into());
+    }
+    if !(1..=100).contains(&cfg.inbound_threshold) || !(1..=100).contains(&cfg.outbound_threshold) {
+        return Err("anomaly threshold harus 1-100.".into());
+    }
+    if !(1024..=104_857_600).contains(&cfg.request_body_limit) {
+        return Err("request_body_limit harus 1 KB - 100 MB.".into());
+    }
+    if !(1024..=10_485_760).contains(&cfg.response_body_limit) {
+        return Err("response_body_limit harus 1 KB - 10 MB.".into());
+    }
+    if cfg.allowed_methods.is_empty() || cfg.allowed_methods.len() > 16 {
+        return Err("allowed_methods harus 1-16 metode.".into());
+    }
+    for m in &cfg.allowed_methods {
+        if m.is_empty() || m.len() > 20
+            || !m.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(format!("metode tidak valid: {m}"));
+        }
+    }
+    const VERSIONS: [&str; 6] = ["HTTP/0.9", "HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3"];
+    // HTTP/3.0 juga diterima (default CRS).
+    if cfg.allowed_http_versions.is_empty() || cfg.allowed_http_versions.len() > 7
+        || !cfg.allowed_http_versions.iter().all(|v| VERSIONS.contains(&v.as_str()) || v == "HTTP/3.0")
+    {
+        return Err("allowed_http_versions tidak valid.".into());
+    }
+    if cfg.allowed_content_types.is_empty() || cfg.allowed_content_types.len() > 32 {
+        return Err("allowed_content_types harus 1-32 tipe.".into());
+    }
+    for ct in &cfg.allowed_content_types {
+        let ok = ct.len() <= 80
+            && ct.matches('/').count() == 1
+            && ct.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()
+                || matches!(b, b'/' | b'-' | b'.' | b'+' | b'_' | b'!' | b'#' | b'$' | b'&' | b'^'));
+        if !ok {
+            return Err(format!("content-type tidak valid: {ct}"));
+        }
+    }
+    if !(0..=10_000).contains(&cfg.max_num_args)
+        || !(0..=1_000_000).contains(&cfg.arg_length)
+        || !(0..=10_000_000).contains(&cfg.total_arg_length)
+    {
+        return Err("batas argumen di luar rentang (0 = nonaktif).".into());
+    }
+    Ok(())
+}
+
+fn pipe_list(items: &[String]) -> String {
+    items.iter().map(|v| format!("|{v}|")).collect::<Vec<_>>().join(" ")
+}
+
+fn render_managed(cfg: &WafSettings) -> String {
+    let mut setvars = vec![
+        format!("setvar:tx.blocking_paranoia_level={}", cfg.paranoia_level),
+        format!("setvar:tx.detection_paranoia_level={}", cfg.paranoia_level),
+        format!("setvar:tx.inbound_anomaly_score_threshold={}", cfg.inbound_threshold),
+        format!("setvar:tx.outbound_anomaly_score_threshold={}", cfg.outbound_threshold),
+        format!("setvar:'tx.allowed_methods={}'", pipe_list(&cfg.allowed_methods)),
+        format!("setvar:'tx.allowed_http_versions={}'", pipe_list(&cfg.allowed_http_versions)),
+        format!("setvar:'tx.allowed_request_content_type={}'", pipe_list(&cfg.allowed_content_types)),
+    ];
+    if cfg.max_num_args > 0 {
+        setvars.push(format!("setvar:tx.max_num_args={}", cfg.max_num_args));
+    }
+    if cfg.arg_length > 0 {
+        setvars.push(format!("setvar:tx.arg_length={}", cfg.arg_length));
+    }
+    if cfg.total_arg_length > 0 {
+        setvars.push(format!("setvar:tx.total_arg_length={}", cfg.total_arg_length));
+    }
+    format!(
         "# TurboShield Managed Rules (dikelola dashboard — jangan edit manual)\n\
-         SecRuleEngine {mode}\n\
-         SecAction \"id:90000,phase:1,pass,nolog,\\\n\
-         \x20 setvar:tx.inbound_anomaly_score_threshold={thr},\\\n\
-         \x20 setvar:tx.outbound_anomaly_score_threshold=4\"\n"
-    );
-    write_text_bind_mount(&state.cfg.managed_rule, &content, 0o644);
+         # Engine: ModSecurity v3 + OWASP CRS. Form: menu WAF & Keamanan.\n\
+         SecRuleEngine {}\n\
+         SecAuditEngine {}\n\
+         SecRequestBodyLimit {}\n\
+         SecResponseBodyLimit {}\n\
+         SecAction \"id:90000,phase:1,pass,nolog,\\\n  {}\"\n",
+        cfg.engine_mode,
+        cfg.audit_engine,
+        cfg.request_body_limit,
+        cfg.response_body_limit,
+        setvars.join(",\\\n  ")
+    )
+}
+
+fn waf_settings_json(cfg: &WafSettings) -> Value {
+    json!({
+        "engine_mode": cfg.engine_mode,
+        "paranoia_level": cfg.paranoia_level,
+        "anomaly_threshold": cfg.inbound_threshold,
+        "inbound_threshold": cfg.inbound_threshold,
+        "outbound_threshold": cfg.outbound_threshold,
+        "request_body_limit": cfg.request_body_limit,
+        "response_body_limit": cfg.response_body_limit,
+        "audit_engine": cfg.audit_engine,
+        "allowed_methods": cfg.allowed_methods,
+        "allowed_http_versions": cfg.allowed_http_versions,
+        "allowed_content_types": cfg.allowed_content_types,
+        "max_num_args": cfg.max_num_args,
+        "arg_length": cfg.arg_length,
+        "total_arg_length": cfg.total_arg_length,
+    })
 }
 
 async fn api_waf_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(r) = require_auth(&state, &headers) {
         return r;
     }
-    let (mode, thr) = read_managed(&state);
-    Json(json!({
-        "engine_mode": mode, "anomaly_threshold": thr, "waf": state.waf_status(),
-    }))
-    .into_response()
+    let cfg = read_waf_settings(&state);
+    let mut out = waf_settings_json(&cfg);
+    out["waf"] = state.waf_status();
+    out["defaults"] = waf_settings_json(&WafSettings::default());
+    Json(out).into_response()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct WafForm {
     engine_mode: String,
     anomaly_threshold: i64,
+    #[serde(default)]
+    paranoia_level: Option<i64>,
+    #[serde(default)]
+    outbound_threshold: Option<i64>,
+    #[serde(default)]
+    request_body_limit: Option<i64>,
+    #[serde(default)]
+    response_body_limit: Option<i64>,
+    #[serde(default)]
+    audit_engine: Option<String>,
+    #[serde(default)]
+    allowed_methods: Option<String>,
+    #[serde(default)]
+    allowed_http_versions: Option<String>,
+    #[serde(default)]
+    allowed_content_types: Option<String>,
+    #[serde(default)]
+    max_num_args: Option<i64>,
+    #[serde(default)]
+    arg_length: Option<i64>,
+    #[serde(default)]
+    total_arg_length: Option<i64>,
+}
+
+fn split_csv(v: &Option<String>, fallback: Vec<String>) -> Vec<String> {
+    match v {
+        Some(text) => text
+            .split(|c| c == ',' || c == '\n' || c == ';')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect(),
+        None => fallback,
+    }
 }
 
 async fn api_waf_set(
@@ -1280,15 +1516,33 @@ async fn api_waf_set(
         Ok(e) => e,
         Err(r) => return r,
     };
-    if !["On", "DetectionOnly", "Off"].contains(&form.engine_mode.as_str()) {
-        return err(StatusCode::BAD_REQUEST, "engine_mode tidak valid.");
-    }
-    if !(1..=100).contains(&form.anomaly_threshold) {
-        return err(StatusCode::BAD_REQUEST, "threshold 1-100.");
+    // Field yang tidak dikirim = pertahankan nilai live saat ini
+    // (kompatibel form lama mode+threshold saja).
+    let cur = read_waf_settings(&state);
+    let cfg = WafSettings {
+        engine_mode: form.engine_mode.clone(),
+        paranoia_level: form.paranoia_level.unwrap_or(cur.paranoia_level),
+        inbound_threshold: form.anomaly_threshold,
+        outbound_threshold: form.outbound_threshold.unwrap_or(cur.outbound_threshold),
+        request_body_limit: form.request_body_limit.unwrap_or(cur.request_body_limit),
+        response_body_limit: form.response_body_limit.unwrap_or(cur.response_body_limit),
+        audit_engine: form.audit_engine.clone().unwrap_or(cur.audit_engine.clone()),
+        allowed_methods: split_csv(&form.allowed_methods, cur.allowed_methods.clone())
+            .iter().map(|m| m.to_uppercase()).collect(),
+        allowed_http_versions: split_csv(&form.allowed_http_versions, cur.allowed_http_versions.clone())
+            .iter().map(|m| m.to_uppercase()).collect(),
+        allowed_content_types: split_csv(&form.allowed_content_types, cur.allowed_content_types.clone())
+            .iter().map(|m| m.to_lowercase()).collect(),
+        max_num_args: form.max_num_args.unwrap_or(cur.max_num_args),
+        arg_length: form.arg_length.unwrap_or(cur.arg_length),
+        total_arg_length: form.total_arg_length.unwrap_or(cur.total_arg_length),
+    };
+    if let Err(msg) = validate_waf_settings(&cfg) {
+        return err(StatusCode::BAD_REQUEST, &msg);
     }
     let ip = client_ip(&headers, Some(addr));
     let old = std::fs::read_to_string(&state.cfg.managed_rule).ok();
-    write_managed(&state, &form.engine_mode, form.anomaly_threshold);
+    write_text_bind_mount(&state.cfg.managed_rule, &render_managed(&cfg), 0o644);
     let (tok, tmsg) = state.waf_test_config();
     if !tok {
         if let Some(old) = old {
@@ -1296,34 +1550,33 @@ async fn api_waf_set(
         }
         audit_admin(
             &state.cfg,
-            "waf_mode_rejected",
+            "waf_settings_rejected",
             &ip,
             &format!("nginx -t gagal: {}", tail(&tmsg, 200)),
             &email,
         );
         return err(
             StatusCode::BAD_REQUEST,
-            &format!("Config nginx invalid, dibatalkan:\n{}", tail(&tmsg, 400)),
+            &format!("Config nginx invalid, dibatalkan (rollback):\n{}", tail(&tmsg, 400)),
         );
     }
     let (ok, msg) = state.waf_reload();
     audit_admin(
         &state.cfg,
-        "waf_mode_changed",
+        "waf_settings_changed",
         &ip,
         &format!(
-            "mode={} threshold={} reload_ok={ok}",
-            form.engine_mode, form.anomaly_threshold
+            "mode={} pl={} in={} out={} audit={} reqbody={} respbody={} methods={} reload_ok={ok}",
+            cfg.engine_mode, cfg.paranoia_level, cfg.inbound_threshold,
+            cfg.outbound_threshold, cfg.audit_engine, cfg.request_body_limit,
+            cfg.response_body_limit, cfg.allowed_methods.join("|")
         ),
         &email,
     );
-    Json(json!({
-        "status": if ok { "ok" } else { "reload_failed" },
-        "reload_msg": msg,
-        "engine_mode": form.engine_mode,
-        "anomaly_threshold": form.anomaly_threshold,
-    }))
-    .into_response()
+    let mut out = waf_settings_json(&cfg);
+    out["status"] = json!(if ok { "ok" } else { "reload_failed" });
+    out["reload_msg"] = json!(msg);
+    Json(out).into_response()
 }
 
 fn tail(s: &str, n: usize) -> String {
@@ -3391,4 +3644,32 @@ mod tests {
     fn channels_embedded() {
         assert_eq!(tv_channels().len(), 51);
     }
+
+    #[test]
+    fn waf_settings_validate_render_parse() {
+        let cfg = WafSettings::default();
+        assert!(validate_waf_settings(&cfg).is_ok());
+        let rendered = render_managed(&cfg);
+        assert!(rendered.contains("SecRuleEngine On"));
+        assert!(rendered.contains("tx.blocking_paranoia_level=1"));
+        assert!(rendered.contains("tx.allowed_methods=|GET| |HEAD| |POST| |OPTIONS|"));
+        // parse balik dari render
+        assert_eq!(parse_setvar_int(&rendered, "inbound_anomaly_score_threshold"), Some(5));
+        assert_eq!(parse_pipe_list(&rendered, "allowed_methods").unwrap().len(), 4);
+        assert_eq!(parse_directive(&rendered, "SecAuditEngine").as_deref(), Some("RelevantOnly"));
+        // injeksi ditolak validator
+        let mut bad = cfg.clone();
+        bad.allowed_methods = vec!["GET\"\nSecRuleEngine Off".into()];
+        assert!(validate_waf_settings(&bad).is_err());
+        let mut bad = cfg.clone();
+        bad.allowed_content_types = vec!["text/html,evil".into()];
+        assert!(validate_waf_settings(&bad).is_err());
+        let mut bad = cfg.clone();
+        bad.paranoia_level = 9;
+        assert!(validate_waf_settings(&bad).is_err());
+        let mut bad = cfg.clone();
+        bad.allowed_http_versions = vec!["HTTP/9.9".into()];
+        assert!(validate_waf_settings(&bad).is_err());
+    }
+
 }

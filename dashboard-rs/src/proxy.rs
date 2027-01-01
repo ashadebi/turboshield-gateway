@@ -146,13 +146,23 @@ impl Proxy {
             "    modsecurity off;\n".to_string()
         } else {
             // Fitur #3: CRS exclusion per host/path menyusul engine.
+            // Paranoia per host (0 = ikut global) via SecAction phase:1.
+            let host_pl = h["waf_paranoia"].as_i64().unwrap_or(0);
+            let pl_line = if (1..=4).contains(&host_pl) {
+                format!(
+                    "    modsecurity_rules 'SecAction \"id:90010,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level={host_pl},setvar:tx.detection_paranoia_level={host_pl}\"';\n"
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "    modsecurity on;\n    modsecurity_rules 'SecRuleEngine {}';\n{}",
+                "    modsecurity on;\n    modsecurity_rules 'SecRuleEngine {}';\n{}{}",
                 if waf_mode == "DetectionOnly" {
                     "DetectionOnly"
                 } else {
                     "On"
                 },
+                pl_line,
                 crate::features::exclusion_lines(&self.cfg, dom)
             )
         };
@@ -1403,11 +1413,11 @@ fn key_pubkey(key_pem: &str) -> Result<String, String> {
         .map_err(|_| "Private key di bundle tidak valid (gagal parse).".to_string())
 }
 
-fn parse_openssl_date(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+fn parse_openssl_date(s: &str) -> Option<time::OffsetDateTime> {
+    // openssl: "Jan  1 00:00:00 2027 GMT" — parse_time menangani
+    // format Mon DD HH:MM:SS YYYY + suffix GMT/UTC.
     let norm = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    chrono::DateTime::parse_from_str(&norm, "%b %d %H:%M:%S %Y %Z")
-        .ok()
-        .map(|d| d.with_timezone(&chrono::Utc))
+    parse_time(&norm)
 }
 
 /// Nama DNS dari SAN + CN leaf cert.
@@ -1481,7 +1491,7 @@ pub fn validate_bundle(
         }
     }
     let mut warnings = Vec::new();
-    let now = chrono::Utc::now();
+    let now = now_utc();
     if let Ok(out) = run_openssl(
         &["x509", "-noout", "-startdate", "-enddate"],
         leaf.as_bytes(),
@@ -1492,7 +1502,7 @@ pub fn validate_bundle(
                     if end < now {
                         warnings.push(format!(
                             "PERINGATAN: sertifikat sudah kedaluwarsa pada {}.",
-                            end.format("%d %b %Y")
+                            fmt_dt(end, "%d %b %Y")
                         ));
                     }
                 }
@@ -1502,7 +1512,7 @@ pub fn validate_bundle(
                     if start > now {
                         warnings.push(format!(
                             "PERINGATAN: sertifikat belum berlaku (mulai {}).",
-                            start.format("%d %b %Y")
+                            fmt_dt(start, "%d %b %Y")
                         ));
                     }
                 }

@@ -3,7 +3,7 @@
 //! Sync idempoten via event_key, timezone naive=WIB, rotasi copytruncate.
 
 use crate::util::*;
-use chrono::{Duration, Utc};
+use time::Duration;
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -494,14 +494,14 @@ impl ThreatStore {
             }
             Value::Object(map)
         };
-        let now = Utc::now();
-        let events_between = |start: chrono::DateTime<Utc>, end: chrono::DateTime<Utc>| -> (i64, i64) {
+        let now = now_utc();
+        let events_between = |start: time::OffsetDateTime, end: time::OffsetDateTime| -> (i64, i64) {
             conn.query_row(
                 "SELECT COUNT(*), COUNT(DISTINCT ip) FROM threat_events \
                  WHERE ts >= ? AND ts < ?",
                 params![
-                    start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                    end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                    iso_micros(start),
+                    iso_micros(end)
                 ],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
             )
@@ -516,7 +516,7 @@ impl ThreatStore {
             let bucket_end = now - Duration::hours(i);
             let (n, _) = events_between(bucket_start, bucket_end);
             trend.push(json!({
-                "hour_wib": bucket_end.with_timezone(&wib()).format("%H:00").to_string(),
+                "hour_wib": fmt_wib(bucket_end, "%H:00"),
                 "count": n,
             }));
         }
@@ -546,9 +546,8 @@ impl ThreatStore {
         if ip.is_empty() || category.is_empty() {
             return false;
         }
-        let now = Utc::now();
-        let cutoff = (now - Duration::minutes(window_minutes))
-            .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
+        let now = now_utc();
+        let cutoff = iso_micros(now - Duration::minutes(window_minutes));
         let conn = match self.connect() {
             Ok(c) => c,
             Err(_) => return false,
@@ -608,8 +607,7 @@ impl ThreatStore {
         if days <= 0 {
             return json!({"threats": 0, "events": 0, "alerts": 0});
         }
-        let cutoff = (Utc::now() - Duration::days(days))
-            .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
+        let cutoff = iso_micros(now_utc() - Duration::days(days));
         let conn = match self.connect() {
             Ok(c) => c,
             Err(_) => return json!({"threats": 0, "events": 0, "alerts": 0}),
@@ -664,10 +662,7 @@ impl ThreatStore {
             return json!({"rotated": false, "reason": "di bawah ambang", "size": size});
         }
         self.sync_from_audit_log(audit_log);
-        let stamp = Utc::now()
-            .with_timezone(&wib())
-            .format("%Y%m%d-%H%M%S")
-            .to_string();
+        let stamp = fmt_wib(now_utc(), "%Y%m%d-%H%M%S");
         let archive_name = format!(
             "{}.{}.gz",
             audit_log.file_name().unwrap_or_default().to_string_lossy(),
@@ -743,10 +738,7 @@ impl ThreatStore {
                     .as_ref()
                     .and_then(|m| m.modified().ok())
                     .map(|t| {
-                        chrono::DateTime::<Utc>::from(t)
-                            .with_timezone(&wib())
-                            .format("%Y-%m-%d %H:%M WIB")
-                            .to_string()
+                        fmt_wib(time::OffsetDateTime::from(t), "%Y-%m-%d %H:%M WIB")
                     })
                     .unwrap_or_default();
                 json!({
@@ -856,7 +848,7 @@ pub fn parse_audit_line(line: &str) -> Option<AuditEvent> {
     }
     let raw_time = str_field(trans.get("time_stamp").unwrap_or(&Value::Null));
     let ts_iso = parse_time(&raw_time)
-        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, false))
+        .map(iso_micros)
         .unwrap_or_else(now_iso);
     Some(AuditEvent {
         time: ts_iso,
@@ -1097,10 +1089,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("modsec_audit.log");
         // waktu event = sekarang WIB agar masuk jendela alert
-        let now_wib = Utc::now()
-            .with_timezone(&wib())
-            .format("%Y-%m-%d %H:%M:%S")
-            .to_string();
+        let now_wib = fmt_wib(now_utc(), "%Y-%m-%d %H:%M:%S");
         let mk = |uid: &str| {
             sample_line(uid, "203.0.113.7").replace("2026-12-18 07:00:00", &now_wib)
         };

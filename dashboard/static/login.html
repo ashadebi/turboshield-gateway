@@ -3,34 +3,11 @@
 <title>TurboShield — Login</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/logo-32.png">
 <link href="/assets/fonts.css" rel="stylesheet">
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:linear-gradient(160deg,#0c2530 0%,#10333f 55%,#0b4a3f 130%);color:#16232b;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;-webkit-font-smoothing:antialiased}
-.card{background:#ffffff;border:1px solid #dde6ea;border-radius:14px;padding:34px 36px;max-width:400px;width:100%;box-shadow:0 24px 55px -12px rgba(4,20,27,.55)}
-.shield{width:64px;height:64px;margin:2px auto 14px;border-radius:17px;background:linear-gradient(135deg,#17c3a5,#0b7f6e);display:grid;place-items:center;box-shadow:0 10px 22px -8px rgba(14,159,138,.75);font-size:32px}
-.shield img{width:42px;height:42px;display:block}
-h1{text-align:center;font-size:21px;font-weight:750;letter-spacing:-.2px;margin-bottom:4px;color:#16232b}
-.sub{text-align:center;color:#5d7280;font-size:13px;margin-bottom:22px}
-label{display:block;font-size:12.8px;color:#16232b;margin:15px 0 6px;font-weight:650}
-input{width:100%;background:#fff;border:1.5px solid #dde6ea;border-radius:10px;color:#16232b;padding:11px 12px;font-size:14px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
-input:focus{border-color:#0e9f8a;box-shadow:0 0 0 3.5px #e2f4f0}
-button{width:100%;margin-top:22px;background:linear-gradient(135deg,#12b79c,#0b7f6e);color:#fff;border:0;border-radius:10px;padding:12.5px;font-size:14.5px;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 8px 18px -7px rgba(14,159,138,.8)}
-button:hover{filter:brightness(1.06)}
-.err{color:#d92d20;font-size:13px;text-align:center;margin-top:14px;min-height:18px}
-#lang{width:auto;background:#f6f9fa;border:1px solid #dde6ea;border-radius:8px;color:#16232b;padding:5px 8px;font-size:12px;font-family:inherit}
-.step{background:#f6f9fa;border:1px solid #dde6ea;border-radius:10px;padding:12px 14px;font-size:13px;color:#16232b;margin-bottom:8px;line-height:1.55}
-.done{display:none;text-align:center}
-.pw-box{background:#e2f4f0;border:1px solid #0e9f8a;border-radius:10px;padding:16px;margin:14px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.pw-box .lbl{font-size:11px;color:#5d7280;text-transform:uppercase;letter-spacing:1px}
-.pw-box .val{font-size:20px;color:#0b7f6e;font-weight:700;word-break:break-all;margin-top:4px}
-.warn{color:#e8590c;font-size:12px;margin-top:12px;line-height:1.55}
-a.btn{display:block;text-decoration:none;text-align:center;margin-top:20px;background:#0c2530;color:#fff;border-radius:10px;padding:12.5px;font-weight:700}
-a.btn:hover{background:#10333f}
-</style></head>
+<link href="/assets/auth.css?v=20270102" rel="stylesheet"><script src="/assets/csp-helpers.js?v=20270102"></script></head>
 <body>
 <div class="card">
-  <div style="text-align:right;margin-bottom:4px">
-    <select id="lang" onchange="tr(this.value)">
+  <div class="ts-s1">
+    <select id="lang" data-ts-change="tr" data-ts-arg-value="1">
       <option value="id">🇮🇩 Indonesia</option><option value="en">🇬🇧 English</option>
     </select>
   </div>
@@ -41,29 +18,8 @@ a.btn:hover{background:#10333f}
   <input id="email" type="email" autocomplete="email"/>
   <label id="t-pw">Password</label>
   <input id="password" type="password" autocomplete="current-password"/>
-  <button onclick="doLogin()" id="t-btn">🔐 Masuk</button>
+  <button data-ts-click="doLogin" id="t-btn">🔐 Masuk</button>
   <div class="err" id="err"></div>
 </div>
-<script>
-const TR={'t-sub':{id:'Masuk ke Panel Administrasi',en:'Sign in to Admin Panel'},
-  't-email':{id:'Email',en:'Email'},'t-pw':{id:'Password',en:'Password'},'t-btn':{id:'🔐 Masuk',en:'🔐 Sign In'}};
-function tr(l){localStorage.setItem('ts_lang',l);document.getElementById('lang').value=l;
-  for(const id in TR){const e=document.getElementById(id);if(e)e.textContent=TR[id][l];}}
-tr(localStorage.getItem('ts_lang')||'id');
-// P0.3: token CSRF double-submit — dibaca dari cookie ts_csrf (di-set server).
-function getCookie(n){const m=document.cookie.match(new RegExp('(?:^|; )'+n+'=([^;]*)'));return m?decodeURIComponent(m[1]):'';}
-async function doLogin(){
-  const email=document.getElementById('email').value.trim();
-  const password=document.getElementById('password').value;
-  const err=document.getElementById('err'); err.textContent='';
-  const b=new URLSearchParams({email,password});
-  try{
-    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':getCookie('ts_csrf')},body:b});
-    const j=await r.json();
-    if(!r.ok){err.textContent=j.detail||(localStorage.getItem('ts_lang')==='en'?'Login failed.':'Login gagal.');return;}
-    location.href='/';
-  }catch(e){err.textContent=(localStorage.getItem('ts_lang')==='en'?'Network error: ':'Error jaringan: ')+e.message;}
-}
-document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
-</script>
+<script src="/assets/login.js?v=20270102"></script>
 </body></html>

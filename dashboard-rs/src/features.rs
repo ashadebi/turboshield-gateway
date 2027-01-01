@@ -17,7 +17,6 @@
 //! (pelajaran audit: newline/;/}/$ ditolak sebelum render).
 
 use crate::util::*;
-use chrono::{Datelike, Timelike};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::net::IpAddr;
@@ -621,10 +620,10 @@ pub fn schedule_active_at(s: &Value, weekday_mon1: u32, minute: u32) -> bool {
 }
 
 fn now_wib_parts() -> (u32, u32) {
-    let now = chrono::Utc::now().with_timezone(&wib());
+    let now = now_utc().to_offset(wib());
     (
-        now.weekday().num_days_from_monday() + 1,
-        now.hour() * 60 + now.minute(),
+        now.weekday().number_from_monday() as u32,
+        now.hour() as u32 * 60 + now.minute() as u32,
     )
 }
 

@@ -232,10 +232,7 @@ impl Analytics {
             return json!({"rotated": false, "size": size, "max_bytes": max_bytes});
         }
         let before = self.ingest(log_path);
-        let stamp = chrono::Utc::now()
-            .with_timezone(&wib())
-            .format("%Y%m%d-%H%M%S")
-            .to_string();
+        let stamp = fmt_wib(now_utc(), "%Y%m%d-%H%M%S");
         let archive = log_path.with_file_name(format!(
             "{}.{}.gz",
             log_path.file_name().unwrap_or_default().to_string_lossy(),
@@ -297,7 +294,7 @@ impl Analytics {
     /// granularity: minute (<=48 jam), hour (<= 30 hari), day.
     pub fn summary(&self, hours: i64, host_filter: &str) -> Value {
         let hours = hours.clamp(1, 24 * 400);
-        let now = chrono::Utc::now().timestamp();
+        let now = now_utc().unix_timestamp();
         let since = now - hours * 3600;
         let (table, bucket_secs, gran) = if hours <= 48 {
             ("rollup_minute", 60i64, "minute")
@@ -442,7 +439,7 @@ impl Analytics {
                 "INSERT INTO health_samples(ts, host, upstream, ok, latency_ms) \
                  VALUES(?, ?, ?, ?, ?)",
                 params![
-                    chrono::Utc::now().timestamp(),
+                    now_utc().unix_timestamp(),
                     host,
                     upstream,
                     ok as i64,
@@ -454,7 +451,7 @@ impl Analytics {
 
     pub fn health_summary(&self, hours: i64) -> Value {
         let hours = hours.clamp(1, 24 * 30);
-        let since = chrono::Utc::now().timestamp() - hours * 3600;
+        let since = now_utc().unix_timestamp() - hours * 3600;
         let conn = match self.connect() {
             Ok(c) => c,
             Err(e) => return json!({"error": e.to_string()}),
@@ -539,12 +536,9 @@ fn round3(x: f64) -> f64 {
 }
 
 fn bucket_wib(ts: i64) -> String {
-    chrono::DateTime::from_timestamp(ts, 0)
-        .map(|dt| {
-            dt.with_timezone(&wib())
-                .format("%Y-%m-%d %H:%M WIB")
-                .to_string()
-        })
+    time::OffsetDateTime::from_unix_timestamp(ts)
+        .ok()
+        .map(|dt| fmt_wib(dt, "%Y-%m-%d %H:%M WIB"))
         .unwrap_or_default()
 }
 
@@ -628,7 +622,7 @@ fn record_event(tx: &rusqlite::Transaction, ev: &AccessEvent) {
 }
 
 fn prune(tx: &rusqlite::Transaction) {
-    let now = chrono::Utc::now().timestamp();
+    let now = now_utc().unix_timestamp();
     let _ = tx.execute(
         "DELETE FROM rollup_minute WHERE bucket < ?",
         [now - 7 * 86400],
@@ -687,7 +681,7 @@ pub fn parse_access_line(line: &str) -> Option<AccessEvent> {
     if line.contains('\t') {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() >= 7 {
-            let ts = parse_time(f[1])?.timestamp();
+            let ts = parse_time(f[1])?.unix_timestamp();
             return Some(AccessEvent {
                 ts,
                 ip: f[0].trim().chars().take(64).collect(),
@@ -704,7 +698,7 @@ pub fn parse_access_line(line: &str) -> Option<AccessEvent> {
     let ip = line.split_whitespace().next()?.to_string();
     let lb = line.find('[')?;
     let rb = line.find(']')?;
-    let ts = parse_time(&line[lb + 1..rb])?.timestamp();
+    let ts = parse_time(&line[lb + 1..rb])?.unix_timestamp();
     let q1 = line[rb..].find('"')? + rb;
     let q2 = line[q1 + 1..].find('"')? + q1 + 1;
     let request = &line[q1 + 1..q2];
@@ -762,10 +756,10 @@ mod tests {
         assert_eq!(ev.bytes, 1234);
         // 09:15 WIB = 02:15 UTC
         assert_eq!(
-            chrono::DateTime::from_timestamp(ev.ts, 0)
-                .unwrap()
-                .format("%H:%M")
-                .to_string(),
+            fmt_dt(
+                time::OffsetDateTime::from_unix_timestamp(ev.ts).unwrap(),
+                "%H:%M",
+            ),
             "02:15"
         );
         let ev2 = parse_access_line(
@@ -782,8 +776,8 @@ mod tests {
     fn ingest_idempotent_rollup_and_rotation() {
         let dir = temp_dir();
         let log = dir.join("access.log");
-        let now = chrono::Utc::now().with_timezone(&wib());
-        let stamp = now.format("%Y-%m-%dT%H:%M:%S+07:00");
+        let now = now_utc().to_offset(wib());
+        let stamp = fmt_dt(now, "%Y-%m-%dT%H:%M:%S+07:00");
         let mut content = String::new();
         for i in 0..5 {
             content += &format!(

@@ -858,6 +858,7 @@ pub async fn api_exclusions_list(
         .map(|h| {
             json!({"domain": h["domain"],
                    "waf_mode": h["waf_mode"].as_str().unwrap_or("On"),
+                   "waf_paranoia": h["waf_paranoia"].as_i64().unwrap_or(0),
                    "effective_waf_mode": features::effective_waf_mode(
                        &state.cfg,
                        h["domain"].as_str().unwrap_or_default(),
@@ -1001,6 +1002,8 @@ pub async fn api_exclusions_delete(
 pub struct HostModeForm {
     host: String,
     waf_mode: String,
+    #[serde(default)]
+    waf_paranoia: Option<i64>,
 }
 
 /// DetectionOnly/On/Off per host dari panel exclusion (learning mode).
@@ -1018,6 +1021,11 @@ pub async fn api_exclusions_host_mode(
     if !["On", "DetectionOnly", "Off"].contains(&form.waf_mode.as_str()) {
         return err(StatusCode::BAD_REQUEST, "waf_mode harus On/DetectionOnly/Off.");
     }
+    if let Some(pl) = form.waf_paranoia {
+        if !(0..=4).contains(&pl) {
+            return err(StatusCode::BAD_REQUEST, "waf_paranoia harus 0 (global) atau 1-4.");
+        }
+    }
     if let Err(r) = require_host(&state, &host) {
         return r;
     }
@@ -1027,6 +1035,9 @@ pub async fn api_exclusions_host_mode(
     for h in hosts.iter_mut() {
         if h["domain"].as_str() == Some(&host) {
             h["waf_mode"] = json!(form.waf_mode);
+            if let Some(pl) = form.waf_paranoia {
+                h["waf_paranoia"] = json!(pl);
+            }
             h["updated"] = json!(now_iso());
         }
     }
@@ -1039,7 +1050,7 @@ pub async fn api_exclusions_host_mode(
         &state.cfg,
         "host_waf_mode_changed",
         &client_ip(&headers, Some(addr)),
-        &format!("host={host} mode={}", form.waf_mode),
+        &format!("host={host} mode={} paranoia={:?}", form.waf_mode, form.waf_paranoia),
         &email,
     );
     Json(json!({"status": "ok", "message": msg})).into_response()

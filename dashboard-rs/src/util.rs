@@ -3,7 +3,7 @@
 //! Format file mengikuti backend Python apa adanya.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, FixedOffset, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde_json::{json, Value};
@@ -90,80 +90,276 @@ impl Config {
 }
 
 // ---------------- Waktu ----------------
+// Migrasi chrono -> crate `time` (2 Jan 2027): chrono ditandai
+// unmaintained (RUSTSEC-2026-0543). Format keluaran & perilaku parse
+// dipertahankan persis: ISO UTC mikrodetik +00:00, naive = WIB.
 
-pub fn wib() -> FixedOffset {
-    FixedOffset::east_opt(7 * 3600).unwrap()
+pub fn wib() -> UtcOffset {
+    UtcOffset::from_hms(7, 0, 0).unwrap()
+}
+
+pub fn now_utc() -> OffsetDateTime {
+    OffsetDateTime::now_utc()
 }
 
 /// ISO UTC gaya Python `datetime.now(timezone.utc).isoformat()`.
+pub fn iso_micros(dt: OffsetDateTime) -> String {
+    let dt = dt.to_offset(UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}+00:00",
+        dt.year(),
+        dt.month() as u8,
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second(),
+        dt.microsecond()
+    )
+}
+
 pub fn now_iso() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false)
+    iso_micros(now_utc())
+}
+
+/// Format generik token sederhana: %Y %m %d %H %M %S %b (bulan Inggris
+/// singkat) — hanya token yang dipakai codebase ini.
+pub fn fmt_dt(dt: OffsetDateTime, fmt: &str) -> String {
+    const MON: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut out = String::with_capacity(fmt.len() + 8);
+    let mut chars = fmt.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('Y') => out.push_str(&format!("{:04}", dt.year())),
+            Some('m') => out.push_str(&format!("{:02}", dt.month() as u8)),
+            Some('d') => out.push_str(&format!("{:02}", dt.day())),
+            Some('H') => out.push_str(&format!("{:02}", dt.hour())),
+            Some('M') => out.push_str(&format!("{:02}", dt.minute())),
+            Some('S') => out.push_str(&format!("{:02}", dt.second())),
+            Some('b') => out.push_str(MON[(dt.month() as u8 - 1) as usize]),
+            Some(other) => {
+                out.push('%');
+                out.push(other);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
+pub fn fmt_wib(dt: OffsetDateTime, fmt: &str) -> String {
+    fmt_dt(dt.to_offset(wib()), fmt)
 }
 
 pub fn now_wib_str() -> String {
-    Utc::now()
-        .with_timezone(&wib())
-        .format("%Y-%m-%d %H:%M:%S WIB")
-        .to_string()
+    fmt_wib(now_utc(), "%Y-%m-%d %H:%M:%S WIB")
+}
+
+fn month_from_name(name: &str) -> Option<Month> {
+    Some(match name {
+        "Jan" => Month::January,
+        "Feb" => Month::February,
+        "Mar" => Month::March,
+        "Apr" => Month::April,
+        "May" => Month::May,
+        "Jun" => Month::June,
+        "Jul" => Month::July,
+        "Aug" => Month::August,
+        "Sep" => Month::September,
+        "Oct" => Month::October,
+        "Nov" => Month::November,
+        "Dec" => Month::December,
+        _ => return None,
+    })
+}
+
+fn make_dt(
+    year: i32,
+    month: Month,
+    day: u8,
+    h: u8,
+    mi: u8,
+    sec: u8,
+    micros: u32,
+    offset: UtcOffset,
+) -> Option<OffsetDateTime> {
+    let date = Date::from_calendar_date(year, month, day).ok()?;
+    let time = Time::from_hms_micro(h, mi, sec, micros).ok()?;
+    Some(PrimitiveDateTime::new(date, time).assume_offset(offset))
+}
+
+fn parse_hms(s: &str) -> Option<(u8, u8, u8, u32)> {
+    let (hms, micros) = match s.split_once('.') {
+        Some((h, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let mut digits = frac.to_string();
+            while digits.len() < 6 {
+                digits.push('0');
+            }
+            (h, digits[..6].parse::<u32>().ok()?)
+        }
+        None => (s, 0),
+    };
+    let p: Vec<&str> = hms.split(':').collect();
+    if p.len() != 3 {
+        return None;
+    }
+    Some((
+        p[0].parse().ok()?,
+        p[1].parse().ok()?,
+        p[2].parse().ok()?,
+        micros,
+    ))
+}
+
+/// Offset akhir string: Z, GMT/UTC, +07:00, +0700, +07. Mengembalikan
+/// (sisa string, offset) bila ketemu; naive (None) berarti WIB.
+fn split_offset(text: &str) -> (&str, Option<UtcOffset>) {
+    let t = text.trim_end();
+    if let Some(rest) = t.strip_suffix('Z') {
+        return (rest.trim_end(), Some(UtcOffset::UTC));
+    }
+    for tz in [" GMT", " UTC"] {
+        if let Some(rest) = t.strip_suffix(tz) {
+            return (rest.trim_end(), Some(UtcOffset::UTC));
+        }
+    }
+    // Cari tanda +/- offset di bagian akhir (sesudah spasi/T terakhir
+    // yang memuat jam), pola +HH, +HHMM, +HH:MM.
+    let bytes = t.as_bytes();
+    for i in (0..bytes.len()).rev() {
+        if bytes[i] == b'+' || bytes[i] == b'-' {
+            // Tanda tanggal YYYY-MM-DD ada di posisi 4/7 tanpa jam
+            // sebelumnya; offset selalu sesudah jam (ada ':' sebelum).
+            if !t[..i].contains(':') {
+                break;
+            }
+            let tail = &t[i + 1..];
+            let digits: String = tail.chars().filter(|c| *c != ':').collect();
+            if tail.len() != digits.len() + tail.matches(':').count()
+                || !digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                break;
+            }
+            let (hh, mm) = match digits.len() {
+                2 => (digits.parse::<i8>().ok(), Some(0i8)),
+                4 => (
+                    digits[..2].parse::<i8>().ok(),
+                    digits[2..].parse::<i8>().ok(),
+                ),
+                _ => (None, None),
+            };
+            if let (Some(hh), Some(mm)) = (hh, mm) {
+                let sign: i8 = if bytes[i] == b'-' { -1 } else { 1 };
+                if let Ok(off) = UtcOffset::from_hms(sign * hh, sign * mm, 0) {
+                    return (t[..i].trim_end(), Some(off));
+                }
+            }
+            break;
+        }
+    }
+    (t, None)
 }
 
 /// Parse string waktu ke UTC. Tanpa offset = WIB (waktu lokal container
 /// ts-waf) — sama seperti threat_store._parse_time.
-pub fn parse_time(value: &str) -> Option<DateTime<Utc>> {
+/// Format yang diterima (sama seperti versi chrono):
+/// RFC3339/ISO offset, ISO naive, "YYYY-MM-DD HH:MM:SS[.f]",
+/// "Mon DD HH:MM:SS[.f] YYYY" (ModSecurity/openssl, weekday prefix
+/// diabaikan), "DD/Mon/YYYY:HH:MM:SS [offset]" (combined log nginx).
+pub fn parse_time(value: &str) -> Option<OffsetDateTime> {
     let text = value.trim();
     if text.is_empty() {
         return None;
     }
-    // ISO dengan offset / Z
-    if let Ok(dt) = DateTime::parse_from_rfc3339(&text.replace('Z', "+00:00")) {
-        return Some(dt.with_timezone(&Utc));
-    }
     // ModSecurity: "Thu Dec 18 ..." — weekday bisa tidak konsisten dgn
-    // tanggal; Python strptime mengabaikannya, chrono tidak. Buang prefix.
-    let text_owned;
+    // tanggal; Python strptime mengabaikannya. Buang prefix.
     let text = if text.len() > 4
         && ["Mon ", "Tue ", "Wed ", "Thu ", "Fri ", "Sat ", "Sun "]
             .iter()
             .any(|d| text.starts_with(d))
     {
-        text_owned = text[4..].to_string();
-        &text_owned
+        &text[4..]
     } else {
         text
     };
-    const FMTS: &[&str] = &[
-        "%Y-%m-%dT%H:%M:%S%.f%z",
-        "%Y-%m-%dT%H:%M:%S%z",
-        "%Y-%m-%dT%H:%M:%S%.f",
-        "%Y-%m-%dT%H:%M:%S",
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S",
-        "%b %d %H:%M:%S %Y",
-        "%b %d %H:%M:%S%.f %Y",
-        "%d/%b/%Y:%H:%M:%S %z",
-        "%d/%b/%Y:%H:%M:%S",
-    ];
-    for fmt in FMTS {
-        if fmt.contains("%z") {
-            if let Ok(dt) = DateTime::parse_from_str(text, fmt) {
-                return Some(dt.with_timezone(&Utc));
-            }
-        } else if let Ok(naive) = NaiveDateTime::parse_from_str(text, fmt) {
-            return wib()
-                .from_local_datetime(&naive)
-                .single()
-                .map(|dt| dt.with_timezone(&Utc));
+    let (body, offset) = split_offset(text);
+    let offset = offset.unwrap_or_else(wib);
+    let body = body.trim();
+
+    // DD/Mon/YYYY:HH:MM:SS (combined log)
+    if body.len() > 11 && body.as_bytes().get(2) == Some(&b'/') {
+        let (date_part, time_part) = body.split_once(':')?;
+        let dp: Vec<&str> = date_part.split('/').collect();
+        if dp.len() == 3 {
+            let (h, mi, sec, micros) = parse_hms(time_part.trim())?;
+            return make_dt(
+                dp[2].parse().ok()?,
+                month_from_name(dp[1])?,
+                dp[0].parse().ok()?,
+                h,
+                mi,
+                sec,
+                micros,
+                offset,
+            )
+            .map(|dt| dt.to_offset(UtcOffset::UTC));
+        }
+        return None;
+    }
+
+    // Mon DD HH:MM:SS[.f] YYYY (ModSecurity / openssl)
+    let fields: Vec<&str> = body.split_whitespace().collect();
+    if fields.len() == 4 {
+        if let Some(month) = month_from_name(fields[0]) {
+            let (h, mi, sec, micros) = parse_hms(fields[2])?;
+            return make_dt(
+                fields[3].parse().ok()?,
+                month,
+                fields[1].parse().ok()?,
+                h,
+                mi,
+                sec,
+                micros,
+                offset,
+            )
+            .map(|dt| dt.to_offset(UtcOffset::UTC));
         }
     }
-    None
+
+    // YYYY-MM-DD[T ]HH:MM:SS[.f]
+    let (date_part, time_part) = body
+        .split_once('T')
+        .or_else(|| body.split_once(' '))?;
+    let dp: Vec<&str> = date_part.split('-').collect();
+    if dp.len() != 3 {
+        return None;
+    }
+    let month = Month::try_from(dp[1].parse::<u8>().ok()?).ok()?;
+    let (h, mi, sec, micros) = parse_hms(time_part.trim())?;
+    make_dt(
+        dp[0].parse().ok()?,
+        month,
+        dp[2].parse().ok()?,
+        h,
+        mi,
+        sec,
+        micros,
+        offset,
+    )
+    .map(|dt| dt.to_offset(UtcOffset::UTC))
 }
 
 pub fn to_wib_str(iso_value: &str) -> String {
     match parse_time(iso_value) {
-        Some(dt) => dt
-            .with_timezone(&wib())
-            .format("%Y-%m-%d %H:%M:%S WIB")
-            .to_string(),
+        Some(dt) => fmt_wib(dt, "%Y-%m-%d %H:%M:%S WIB"),
         None => iso_value.to_string(),
     }
 }
@@ -582,9 +778,39 @@ mod tests {
     #[test]
     fn parse_time_naive_is_wib() {
         let dt = parse_time("2026-12-18 07:00:00").unwrap();
-        assert_eq!(dt.format("%H:%M").to_string(), "00:00"); // 07:00 WIB = 00:00 UTC
+        assert_eq!(fmt_dt(dt, "%H:%M"), "00:00"); // 07:00 WIB = 00:00 UTC
         let dt = parse_time("Thu Dec 18 07:00:00 2026").unwrap();
-        assert_eq!(dt.format("%H:%M").to_string(), "00:00");
+        assert_eq!(fmt_dt(dt, "%H:%M"), "00:00");
+    }
+
+    #[test]
+    fn parse_time_formats_match_chrono_era() {
+        // RFC3339 Z + fraksi -> UTC sama, iso_micros format lama.
+        let dt = parse_time("2026-12-18T00:00:00.123456Z").unwrap();
+        assert_eq!(iso_micros(dt), "2026-12-18T00:00:00.123456+00:00");
+        // Offset +07:00 = WIB.
+        let dt = parse_time("2026-12-18T07:00:00+07:00").unwrap();
+        assert_eq!(fmt_dt(dt, "%H:%M"), "00:00");
+        // Offset tanpa titik dua (combined/ISO %z).
+        let dt = parse_time("2026-12-18T07:00:00+0700").unwrap();
+        assert_eq!(fmt_dt(dt, "%H:%M"), "00:00");
+        // Combined log nginx.
+        let dt = parse_time("18/Dec/2026:07:00:00 +0700").unwrap();
+        assert_eq!(fmt_dt(dt, "%Y-%m-%d %H:%M"), "2026-12-18 00:00");
+        // openssl GMT.
+        let dt = parse_time("Dec 18 00:00:00 2026 GMT").unwrap();
+        assert_eq!(fmt_dt(dt, "%d %b %Y %H:%M"), "18 Dec 2026 00:00");
+        // Naive fraksi = WIB.
+        let dt = parse_time("2026-12-18 07:00:00.5").unwrap();
+        assert_eq!(iso_micros(dt), "2026-12-18T00:00:00.500000+00:00");
+        // Invalid ditolak, bukan panik.
+        assert!(parse_time("2026-13-40 99:99:99").is_none());
+        assert!(parse_time("bukan waktu").is_none());
+        assert!(parse_time("").is_none());
+        // Round-trip now_iso.
+        let n = now_iso();
+        assert!(n.ends_with("+00:00") && n.len() == 32, "{n}");
+        assert!(parse_time(&n).is_some());
     }
 
     #[test]
